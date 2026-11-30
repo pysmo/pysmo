@@ -80,7 +80,11 @@ def lqt_orientations(
     - `Q = -Z sin(incidence) + R cos(incidence)`
 
     The incidence angle is measured from the vertical. Whether it is the
-    apparent or the free-surface-corrected angle is up to the caller.
+    true angle, as predicted by
+    [`arrivals`][pysmo.tools.traveltime.arrivals], or the apparent angle at
+    the free surface, as measured by
+    [`polarization`][pysmo.tools.components.polarization], is up to the
+    caller.
 
     Args:
         backazimuth: Back azimuth (from the station to the source) in degrees.

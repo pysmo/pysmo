@@ -13,6 +13,9 @@ with any function that takes the same arguments and returns the same
 type. [`TravelTimeBackend`][pysmo.tools.traveltime.TravelTimeBackend]
 describes that shape.
 
+[`arrivals`][pysmo.tools.traveltime.arrivals] computes the same arrivals
+with their ray parameter and incidence angle at the receiver.
+
 Depth is in metres, epicentral distance in degrees, travel times are
 [`pandas.Timedelta`][].
 
@@ -29,12 +32,14 @@ import pandas as pd
 
 from pysmo.tools.traveltime._phases import is_standard_phase, standard_phases
 from pysmo.tools.traveltime._solver import solve
-from pysmo.tools.traveltime._types import Model, Phase, TravelTimeBackend
+from pysmo.tools.traveltime._types import Arrival, Model, Phase, TravelTimeBackend
 
 __all__ = [
+    "Arrival",
     "Model",
     "Phase",
     "TravelTimeBackend",
+    "arrivals",
     "builtin_backend",
     "is_standard_phase",
     "standard_phases",
@@ -121,8 +126,75 @@ def travel_times(
         ```
         <!-- skip: end -->
     """
-    seconds = solve(depth / 1000.0, distance, phases, model=model)
-    return {phase: pd.Timedelta(seconds=value) for phase, value in seconds.items()}
+    solved = arrivals(depth=depth, distance=distance, phases=phases, model=model)
+    return {phase: arrival.time for phase, arrival in solved.items()}
+
+
+def arrivals(
+    *,
+    depth: float,
+    distance: float,
+    phases: Sequence[Phase],
+    model: Model = "iasp91",
+) -> dict[str, Arrival]:
+    """Predicted arrivals with ray parameter and incidence angle.
+
+    Computes the same travel times as
+    [`travel_times`][pysmo.tools.traveltime.travel_times], together with
+    each arrival's ray parameter and incidence angle at the receiver.
+
+    Args:
+        depth: Source depth in metres, positive downwards.
+        distance: Epicentral distance in degrees.
+        phases: Phase names to compute.
+        model: Velocity model.
+
+    Returns:
+        Mapping of phase name to arrival. Phases with no arrival at the
+        given geometry are omitted.
+
+    Raises:
+        ValueError: If `model` is not a supported model, `phases` contains
+            an unsupported phase name, `depth` is outside the surface to
+            core–mantle boundary range, or `distance` is outside 0 to 180
+            degrees.
+
+    Examples:
+        `P` for a 22.9 km deep source at 60°:
+
+        ```python
+        >>> from pysmo.tools.traveltime import arrivals
+        >>> p = arrivals(depth=22900.0, distance=60.0, phases=["P"])["P"]
+        >>> round(p.time.total_seconds(), 2)
+        604.65
+        >>> round(p.ray_parameter, 2), round(p.incidence, 1)
+        (6.87, 21.0)
+        >>>
+        ```
+
+        The incidence angle as input to
+        [`rotate_to_lqt`][pysmo.tools.components.rotate_to_lqt]:
+
+        ```python
+        >>> import numpy as np
+        >>> from pysmo import MiniSeismogram
+        >>> from pysmo.tools.components import Components, rotate_to_lqt
+        >>> z, n, e = (MiniSeismogram(data=np.zeros(100)) for _ in range(3))
+        >>> l, q, t = rotate_to_lqt(
+        ...     Components.from_zne(z, n, e), backazimuth=30.0, incidence=p.incidence
+        ... )
+        >>>
+        ```
+    """
+    solved = solve(depth / 1000.0, distance, phases, model=model)
+    return {
+        phase: Arrival(
+            time=pd.Timedelta(seconds=arrival.time),
+            ray_parameter=arrival.ray_parameter,
+            incidence=arrival.incidence,
+        )
+        for phase, arrival in solved.items()
+    }
 
 
 # `travel_times` is stricter than `TravelTimeBackend`: its `phases` is the
