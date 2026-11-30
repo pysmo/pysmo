@@ -5,7 +5,7 @@ from typing import cast, get_args
 import pandas as pd
 import pytest
 
-from pysmo.tools.traveltime import Model, Phase, travel_times
+from pysmo.tools.traveltime import Model, Phase, arrivals, travel_times
 from pysmo.tools.traveltime._model import _DATA_DIR
 from pysmo.tools.traveltime._solver import _SUPPORTED_PHASES
 
@@ -315,3 +315,74 @@ def test_phase_literal_matches_dispatch_tables() -> None:
 
 def test_model_literal_matches_bundled_tvel_files() -> None:
     assert set(get_args(Model.__value__)) == {p.stem for p in _DATA_DIR.glob("*.tvel")}
+
+
+# Ray parameter (s/deg) and incidence angle (degrees from the vertical) from
+# obspy.taup (`ray_param_sec_degree`, `incident_angle`). Each row is (model,
+# source depth in km, epicentral distance in degrees, phase, ray parameter,
+# incidence).
+ARRIVAL_REFERENCE: list[tuple[Model, float, float, Phase, float, float]] = [
+    ("iasp91", 22.9, 5.0, "P", 13.7416, 45.789),
+    ("iasp91", 22.9, 30.0, "P", 8.8427, 27.467),
+    ("iasp91", 22.9, 60.0, "P", 6.8699, 20.998),
+    ("iasp91", 22.9, 90.0, "P", 4.6388, 14.002),
+    ("iasp91", 22.9, 60.0, "S", 12.8598, 22.867),
+    ("iasp91", 300.0, 75.0, "S", 10.9665, 19.352),
+    ("iasp91", 0.0, 60.0, "PcP", 4.0026, 12.051),
+    ("iasp91", 300.0, 60.0, "ScS", 7.4875, 13.076),
+    ("iasp91", 22.9, 60.0, "PcS", 4.4321, 7.697),
+    ("iasp91", 22.9, 60.0, "ScP", 4.4321, 13.367),
+    ("ak135", 22.9, 30.0, "P", 8.8466, 27.480),
+    ("ak135", 22.9, 60.0, "P", 6.8631, 20.976),
+    ("ak135", 22.9, 90.0, "P", 4.6429, 14.015),
+    ("ak135", 22.9, 60.0, "S", 12.8556, 23.579),
+    ("ak135", 300.0, 75.0, "S", 10.9733, 19.965),
+    ("ak135", 0.0, 60.0, "PcP", 4.0002, 12.044),
+    ("ak135", 300.0, 60.0, "ScS", 7.4876, 13.473),
+    ("ak135", 22.9, 60.0, "PcS", 4.4362, 7.934),
+    ("ak135", 22.9, 60.0, "ScP", 4.4361, 13.379),
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "depth_km", "dist_deg", "phase", "ray_parameter", "incidence"),
+    ARRIVAL_REFERENCE,
+)
+def test_reference_ray_parameter_and_incidence(
+    model: Model,
+    depth_km: float,
+    dist_deg: float,
+    phase: Phase,
+    ray_parameter: float,
+    incidence: float,
+) -> None:
+    arrival = arrivals(
+        depth=depth_km * 1000.0, distance=dist_deg, phases=[phase], model=model
+    )[phase]
+
+    assert pytest.approx(arrival.ray_parameter, abs=0.002) == ray_parameter
+    assert pytest.approx(arrival.incidence, abs=0.01) == incidence
+
+
+@pytest.mark.parametrize(
+    ("dist_deg", "ray_parameter"), [(19.0, 10.9651), (20.0, 10.8875), (21.0, 10.7922)]
+)
+def test_triplication_band_ray_parameter_is_first_arrival(
+    dist_deg: float, ray_parameter: float
+) -> None:
+    # TauP's first P arrival; later branches differ by more than 0.2 s/deg.
+    arrival = arrivals(depth=22900.0, distance=dist_deg, phases=["P"])["P"]
+
+    assert pytest.approx(arrival.ray_parameter, abs=0.002) == ray_parameter
+
+
+def test_travel_times_match_arrivals() -> None:
+    phases: list[Phase] = ["P", "S", "PcP", "ScS", "PcS", "ScP"]
+    tt = travel_times(depth=22900.0, distance=60.0, phases=phases)
+    arr = arrivals(depth=22900.0, distance=60.0, phases=phases)
+
+    assert tt == {phase: arrival.time for phase, arrival in arr.items()}
+
+
+def test_arrivals_omit_phase_without_arrival() -> None:
+    assert arrivals(depth=0.0, distance=120.0, phases=["P", "PcP"]) == {}

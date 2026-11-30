@@ -12,7 +12,14 @@ modelled:
 
 For each requested phase the ray parameter whose ray reaches the
 requested epicentral distance is found by bisection over that phase's
-branch, then the travel time follows from `t = τ + p·Δ`.
+branch, then the travel time follows from `t = τ + p·Δ`. The incidence
+angle at the receiver follows from the ray parameter and the surface
+slowness of the up-going wave.
+
+Throughout this module the ray parameter is the earth-flattened one, in
+seconds per kilometre: the spherical ray parameter in seconds per radian
+divided by the earth radius. `_arrival` converts it to seconds per degree
+for the public API.
 
 Short distances with no solution on the modelled branch have the phase
 omitted from the result, as do distances beyond the CMB grazing limit
@@ -22,7 +29,7 @@ omitted from the result, as do distances beyond the CMB grazing limit
 import math
 from collections.abc import Callable, Sequence
 from itertools import pairwise
-from typing import get_args
+from typing import NamedTuple, get_args
 
 from pysmo.tools.traveltime._model import (
     _EARTH_RADIUS_KM,
@@ -68,6 +75,37 @@ _MAX_BISECTION_STEPS = 200
 # Ray-parameter bracket width, in seconds per kilometre, at which
 # bisection stops.
 _BISECTION_TOLERANCE = 1e-15
+
+
+class SolvedArrival(NamedTuple):
+    """One solved arrival, in plain units."""
+
+    time: float
+    """Travel time, in seconds."""
+
+    ray_parameter: float
+    """Ray parameter, in seconds per degree of epicentral distance."""
+
+    incidence: float
+    """Incidence angle at the receiver, in degrees from the vertical."""
+
+
+def _arrival(profile_up: SlownessProfile, time: float, p: float) -> SolvedArrival:
+    """Convert a time and flattened ray parameter into a `SolvedArrival`.
+
+    Args:
+        profile_up: Slowness profile of the wave arriving at the receiver.
+        time: Travel time, in seconds.
+        p: Flattened ray parameter, in seconds per kilometre.
+
+    Returns:
+        The arrival with the ray parameter in seconds per degree and the
+        incidence angle in degrees.
+    """
+    # The flattened slowness at the surface is 1/v, so sin(i) = p·v there.
+    incidence = math.degrees(math.asin(p / profile_up.u_at(0.0)))
+    ray_parameter = float(p) * _EARTH_RADIUS_KM * math.pi / 180.0
+    return SolvedArrival(float(time), ray_parameter, incidence)
 
 
 def _down_going_delta(profile: SlownessProfile, z_s: float, p: float) -> float | None:
@@ -133,8 +171,8 @@ def _bisect_ray_parameter(
 
 def _travel_time(
     profile: SlownessProfile, z_s: float, z_cmb: float, dist: float
-) -> float | None:
-    """Travel time of a turning-ray phase at source depth `z_s` and distance `dist`.
+) -> tuple[float, float] | None:
+    """Travel time and ray parameter of a turning-ray phase, or `None`.
 
     Returns `None` when no down-going ray turns at the requested distance,
     either because the distance falls in the core shadow or because it is
@@ -152,7 +190,8 @@ def _travel_time(
         dist: Epicentral distance, in radians.
 
     Returns:
-        Travel time in seconds, or `None` when no down-going ray reaches
+        Travel time in seconds and flattened ray parameter in seconds per
+        kilometre of the earliest arrival, or `None` when no down-going ray reaches
         `dist`.
     """
     p_min = profile.u_at(z_cmb) * (1 + _GRAZING_MARGIN)
@@ -166,7 +205,7 @@ def _travel_time(
     knots = profile.branch_knots
     bounds = [p_min, *knots[(knots > p_min) & (knots < p_max)], p_max]
 
-    earliest: float | None = None
+    earliest: tuple[float, float] | None = None
     for index, (lo, hi) in enumerate(pairwise(bounds)):
         # Nudge off the interior knots, where the turning integrand grazes.
         p_lo = lo if index == 0 else lo * (1 + _GRAZING_MARGIN)
@@ -179,8 +218,8 @@ def _travel_time(
         if p is None:
             continue
         result = profile.direct_time(z_s, p)
-        if result is not None and (earliest is None or result[0] < earliest):
-            earliest = result[0]
+        if result is not None and (earliest is None or result[0] < earliest[0]):
+            earliest = (result[0], p)
     return earliest
 
 
@@ -190,8 +229,8 @@ def _reflect_time(
     z_s: float,
     z_cmb: float,
     dist: float,
-) -> float | None:
-    """Travel time of a core–mantle boundary reflection, or `None`.
+) -> tuple[float, float] | None:
+    """Travel time and ray parameter of a core–mantle boundary reflection, or `None`.
 
     The ray descends in `profile_down` from the source to the CMB and
     rises in `profile_up` to the surface, allowing conversion between P
@@ -212,8 +251,10 @@ def _reflect_time(
         dist: Epicentral distance, in radians.
 
     Returns:
-        Travel time in seconds, or `None` when the reflected ray's
-        distance exceeds the CMB grazing limit.
+        Travel time in seconds and flattened ray parameter in seconds per
+        kilometre,
+        or `None` when the reflected ray's distance exceeds the CMB
+        grazing limit.
     """
     p_hi = min(profile_down.u_at(z_cmb), profile_up.u_at(z_cmb)) * (1 - _GRAZING_MARGIN)
 
@@ -234,7 +275,7 @@ def _reflect_time(
     if p is None:
         return None
     tau, delta = reflect_delta_tau(p)
-    return tau + p * delta
+    return tau + p * delta, p
 
 
 def solve(
@@ -242,10 +283,10 @@ def solve(
     dist_deg: float,
     phases: Sequence[Phase],
     model: Model = "iasp91",
-) -> dict[str, float]:
-    """Tau-p travel times for a source–receiver geometry, in seconds.
+) -> dict[str, SolvedArrival]:
+    """Tau-p arrivals for a source–receiver geometry.
 
-    Internal core for [`pysmo.tools.traveltime.travel_times`][]; works in
+    Internal core for [`pysmo.tools.traveltime.arrivals`][]; works in
     kilometres and degrees.
 
     Args:
@@ -255,7 +296,7 @@ def solve(
         model: Velocity model.
 
     Returns:
-        Mapping of phase name to travel time in seconds. Phases without an
+        Mapping of phase name to its arrival. Phases without an
         arrival at the given geometry (e.g. upcoming Pn/regional
         distances, or the core shadow) are omitted.
 
@@ -297,20 +338,17 @@ def solve(
     z_s = _flattened_depth(depth_km)
     z_cmb = _flattened_depth(cmb_km)
     dist = math.radians(dist_deg)
-    arrivals: dict[str, float] = {}
+    arrivals: dict[str, SolvedArrival] = {}
     for phase in phases:
         if phase in _TURNING_PHASES:
-            wave = _TURNING_PHASES[phase]
-            time = _travel_time(get_profile(model, wave), z_s, z_cmb, dist)
+            profile_up = get_profile(model, _TURNING_PHASES[phase])
+            solved = _travel_time(profile_up, z_s, z_cmb, dist)
         else:
             down_wave, up_wave = _REFLECTION_PHASES[phase]
-            time = _reflect_time(
-                get_profile(model, down_wave),
-                get_profile(model, up_wave),
-                z_s,
-                z_cmb,
-                dist,
+            profile_up = get_profile(model, up_wave)
+            solved = _reflect_time(
+                get_profile(model, down_wave), profile_up, z_s, z_cmb, dist
             )
-        if time is not None:
-            arrivals[phase] = time
+        if solved is not None:
+            arrivals[phase] = _arrival(profile_up, *solved)
     return arrivals

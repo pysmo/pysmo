@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Literal, Protocol
 
 import pandas as pd
+from attrs import define
 
 type Model = Literal["iasp91", "ak135"]
 """A velocity model included with pysmo."""
@@ -17,6 +18,29 @@ type Phase = Literal["P", "S", "PcP", "ScS", "PcS", "ScP"]
 A small subset of the standard names
 [`is_standard_phase`][pysmo.tools.traveltime.is_standard_phase] recognises.
 """
+
+
+@define(frozen=True)
+class Arrival:
+    """A predicted arrival of one phase.
+
+    Returned by [`arrivals`][pysmo.tools.traveltime.arrivals].
+    """
+
+    time: pd.Timedelta
+    """Travel time from the source."""
+
+    ray_parameter: float
+    """Ray parameter, in seconds per degree of epicentral distance."""
+
+    incidence: float
+    """Incidence angle at the receiver, in degrees from the vertical.
+
+    The true incidence in the model, from the ray parameter and the
+    model's surface velocity of the arriving wave type (P for PcP and
+    ScP, S for ScS and PcS). The apparent incidence measured at the free
+    surface differs from it.
+    """
 
 
 class TravelTimeBackend(Protocol):
