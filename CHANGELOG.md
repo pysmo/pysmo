@@ -154,6 +154,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - **(traveltime)** Check phase names against the IASPEI standard list
 - Add MissingValueError for unset protocol attributes
 - Add Orientation protocol and pysmo.tools.components
+- **(traveltime)** Add arrivals with ray parameter and incidence
 
 ### 🧪 Testing
 
