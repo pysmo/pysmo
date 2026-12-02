@@ -1,4 +1,6 @@
+import gc
 import math
+import weakref
 from pathlib import Path
 
 import attrs
@@ -21,6 +23,7 @@ from pysmo.tools.components import (
     rotate_to_zne,
     rotate_to_zrt,
 )
+from pysmo.tools.components._components import _MIN_SEPARATION
 
 BEGIN_TIME = pd.Timestamp("2020-01-01", tz="UTC")
 DELTA = pd.Timedelta(seconds=0.1)
@@ -100,12 +103,33 @@ class TestConstruction:
             (N, MiniOrientation(azimuth=180, dip=0)),
             (Z, N, MiniOrientation(azimuth=180, dip=0)),
             (N, E, MiniOrientation(azimuth=45, dip=0)),
+            (N, MiniOrientation(azimuth=0.01, dip=0)),
+            (N, MiniOrientation(azimuth=4, dip=0)),
+            (N, E, MiniOrientation(azimuth=45, dip=4)),
+            (Z, N, MiniOrientation(azimuth=1, dip=0)),
+            (
+                MiniOrientation(azimuth=220.5, dip=79.0),
+                MiniOrientation(azimuth=250.4, dip=89.0),
+                MiniOrientation(azimuth=186.9, dip=82.5),
+            ),
         ],
     )
     def test_dependent_orientations(self, orientations: tuple[Orientation]) -> None:
         pairs = list(zip(_random_zne(), orientations))
         with pytest.raises(ValueError, match="linearly independent"):
             Components(pairs)
+
+    @pytest.mark.parametrize(
+        "orientations",
+        [
+            (N, MiniOrientation(azimuth=6, dip=0)),
+            (N, E, MiniOrientation(azimuth=45, dip=6)),
+        ],
+    )
+    def test_nearly_dependent_but_accepted(
+        self, orientations: tuple[Orientation]
+    ) -> None:
+        Components(list(zip(_random_zne(), orientations)))
 
     def test_delta_mismatch(self) -> None:
         z, n, e = _random_zne()
@@ -155,6 +179,36 @@ class TestConstruction:
         components = Components.from_zne(*_random_zne())
         with pytest.raises(attrs.exceptions.FrozenInstanceError):
             components.delta = DELTA * 2  # type: ignore[misc]
+
+    def test_orientations_are_new(self) -> None:
+        components = Components.from_zne(*_random_zne())
+        components.orientations[1].azimuth = 45
+        assert components.orientations == (Z, N, E)
+
+    def test_not_hashable(self) -> None:
+        with pytest.raises(TypeError, match="unhashable"):
+            hash(Components.from_zne(*_random_zne()))
+
+    def test_empty_seismograms(self) -> None:
+        empty = _seismogram([])
+        with pytest.raises(ValueError, match="no samples"):
+            Components.from_ne(empty, empty)
+
+    def test_inputs_not_kept_alive(self) -> None:
+        z, n, e = _random_zne()
+        ref = weakref.ref(z)
+        components = Components.from_zne(z, n, e)
+        del z
+        gc.collect()
+        assert ref() is None
+        assert len(components.seismograms) == 3
+
+    def test_evolve(self) -> None:
+        components = Components.from_zne(*_random_zne())
+        assert attrs.evolve(components) == components
+
+    def test_documented_min_separation(self) -> None:
+        assert f"{_MIN_SEPARATION:g}°" in (Components.__doc__ or "")
 
     def test_equality(self) -> None:
         assert Components.from_zne(*_random_zne()) == Components.from_zne(

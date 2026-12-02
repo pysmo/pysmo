@@ -17,6 +17,9 @@ __all__ = ["Components"]
 _SPAN_TOLERANCE = 0.02
 """Largest distance (about 1°) of a unit target vector from the components' span."""
 
+_MIN_SEPARATION = 5.0
+"""Smallest angle in degrees between a component and the span of the others."""
+
 
 def _unit_vector(orientation: Orientation) -> npt.NDArray[np.float64]:
     """Return the unit vector of an orientation in a north–east–down frame."""
@@ -28,29 +31,39 @@ def _unit_vector(orientation: Orientation) -> npt.NDArray[np.float64]:
 
 
 def _check_orientations(orientations: Sequence[Orientation]) -> None:
-    """Check there are two or three linearly independent orientations."""
+    """Check each orientation lies far enough from the span of the others."""
     if len(orientations) not in (2, 3):
         raise ValueError(f"Expected two or three components, got {len(orientations)}.")
     vectors = np.array([_unit_vector(o) for o in orientations])
-    if np.linalg.matrix_rank(vectors) < len(orientations):
-        raise ValueError("Component orientations are not linearly independent.")
+    for i, vector in enumerate(vectors):
+        others = np.delete(vectors, i, axis=0)
+        # The residual's norm is the sine of the angle to the others' span.
+        residual = vector - np.linalg.pinv(others) @ others @ vector
+        if np.linalg.norm(residual) < np.sin(np.radians(_MIN_SEPARATION)):
+            raise ValueError(
+                "Component orientations are not linearly independent: component "
+                + f"{i} lies within {_MIN_SEPARATION:g}° of the span of the others."
+            )
 
 
-@define(frozen=True)
+@define(frozen=True, unsafe_hash=False)
 class Components:
     """Ground motion recorded by two or three components along known directions.
 
     A `Components` object is built from (seismogram, orientation) pairs, one
     per component. The orientations must be linearly independent, so two
     components span a plane (not necessarily horizontal) and three span all
-    directions. The seismograms must share `delta` and length exactly, and
-    their begin times must agree to within 1% of `delta`. They are not
-    cropped to a common window. Cropping and resampling are done
-    beforehand, with [`crop`][pysmo.functions.crop] and
+    directions. Each component must also lie at least 5° from the line or
+    plane spanned by the others, since a nearly dependent set amplifies
+    noise in the recovered ground motion. The seismograms must share `delta`
+    and length exactly, and their begin times must agree to within 1% of
+    `delta`. They are not cropped to a common window. Cropping and
+    resampling are done beforehand, with [`crop`][pysmo.functions.crop] and
     [`resample`][pysmo.functions.resample].
 
     The data are copied at construction, so changing the input seismograms
-    afterwards has no effect. Every seismogram that comes out is a new
+    afterwards has no effect. `Components` objects are not hashable. Every
+    seismogram that comes out is a new
     [`MiniSeismogram`][pysmo.MiniSeismogram], including those from
     [`seismograms`][pysmo.tools.components.Components.seismograms].
     Attributes beyond the [`Seismogram`][pysmo.Seismogram] protocol are not
@@ -84,7 +97,11 @@ class Components:
     _components: Sequence[tuple[Seismogram, Orientation]] = field(
         alias="components", repr=False, eq=False
     )
-    """The (seismogram, orientation) pairs, one per component."""
+    """The (seismogram, orientation) pairs, one per component.
+
+    Replaced after construction by views of the copied data, so the input
+    seismograms are not kept alive.
+    """
 
     begin_time: pd.Timestamp = field(init=False)
     """Begin time of the first component."""
@@ -92,7 +109,7 @@ class Components:
     delta: pd.Timedelta = field(init=False)
     """Sampling interval shared by all components."""
 
-    orientations: tuple[MiniOrientation, ...] = field(init=False)
+    _orientations: tuple[MiniOrientation, ...] = field(init=False)
     """Orientations of the components, in input order."""
 
     _data: npt.NDArray[np.float64] = field(
@@ -131,6 +148,8 @@ class Components:
                     f"Component {i} begins at {seismogram.begin_time}, "
                     + f"component 0 at {first.begin_time}."
                 )
+        if npts == 0:
+            raise ValueError("Components have no samples.")
 
         # np.array, not np.asarray, so live views (e.g. SacSeismogram) are copied.
         data = np.array([s.data for s in seismograms], dtype=np.float64)
@@ -142,10 +161,23 @@ class Components:
 
         object.__setattr__(self, "begin_time", first.begin_time)
         object.__setattr__(self, "delta", first.delta)
-        object.__setattr__(self, "orientations", orientations)
+        object.__setattr__(self, "_orientations", orientations)
         object.__setattr__(self, "_data", data)
         object.__setattr__(self, "_motion", motion)
         object.__setattr__(self, "_projector", inverse @ vectors)
+        object.__setattr__(
+            self,
+            "_components",
+            tuple(
+                (
+                    MiniSeismogram(
+                        begin_time=first.begin_time, delta=first.delta, data=row
+                    ),
+                    o,
+                )
+                for row, o in zip(data, orientations)
+            ),
+        )
 
     @classmethod
     def from_zne(cls, z: Seismogram, n: Seismogram, e: Seismogram) -> Self:
@@ -185,6 +217,13 @@ class Components:
         """
         _, on, oe = zne_orientations()
         return cls([(n, on), (e, oe)])
+
+    @property
+    def orientations(self) -> tuple[MiniOrientation, ...]:
+        """New orientations of the components, in input order."""
+        return tuple(
+            MiniOrientation(azimuth=o.azimuth, dip=o.dip) for o in self._orientations
+        )
 
     @property
     def seismograms(self) -> tuple[MiniSeismogram, ...]:
@@ -234,15 +273,16 @@ class Components:
         [`project`][pysmo.tools.components.Components.project].
 
         Args:
-            orientations: Two or three linearly independent orientations.
+            orientations: Two or three orientations, each at least 5° from
+                the span of the others.
 
         Returns:
             New `Components` object with the given orientations.
 
         Raises:
-            ValueError: If the orientations are not two or three linearly
-                independent directions, or one lies outside the plane
-                spanned by two components.
+            ValueError: If there are not two or three orientations, one lies
+                within 5° of the span of the others, or one lies outside the
+                plane spanned by two components.
         """
         _check_orientations(orientations)
         return Components([(self.project(o), o) for o in orientations])
