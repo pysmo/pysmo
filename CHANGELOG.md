@@ -64,6 +64,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - Address Copilot PR review findings
 - Update CI workflow branch triggers and docs from master to main
 - **(lib)** Read NumPy scalars as seconds and reject NaN in to_timedelta
+- **(components)** Reject nearly dependent orientations and tighten Components
 
 ### 📚 Documentation
 
