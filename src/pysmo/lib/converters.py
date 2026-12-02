@@ -49,16 +49,35 @@ def to_azimuth(value: float | str) -> float:
 
 
 def to_timedelta(
-    value: pd.Timedelta | timedelta | float | int | str,
+    value: pd.Timedelta
+    | timedelta
+    | np.timedelta64
+    | float
+    | int
+    | np.integer
+    | np.floating
+    | str,
 ) -> pd.Timedelta:
     """Convert a value to a `Timedelta`.
 
-    A float or int is assumed to be in seconds.
-    See [`Timedelta`][pandas.Timedelta].
+    A real number, including a NumPy integer or float scalar, is assumed to
+    be in seconds. See [`Timedelta`][pandas.Timedelta].
+
+    Raises:
+        ValueError: If `value` is NaN or otherwise converts to `NaT`.
     """
-    if isinstance(value, (float, int)):
-        return pd.Timedelta(value, unit="s")
-    return pd.Timedelta(value)
+    # np.timedelta64 subclasses np.integer but must not be read as seconds.
+    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
+        value, np.timedelta64
+    ):
+        td = pd.Timedelta(float(value), unit="s")
+    else:
+        td = pd.Timedelta(value)
+
+    if pd.isna(td):
+        raise ValueError(f"{value!r} is not a valid timedelta.")
+
+    return td
 
 
 def to_ndarray(
