@@ -89,6 +89,36 @@ def test_to_timedelta() -> None:
     assert to_timedelta("10s") == pd.Timedelta(seconds=10)
     assert to_timedelta(pd.Timedelta(seconds=10)) == pd.Timedelta(seconds=10)
     assert to_timedelta(timedelta(seconds=10)) == pd.Timedelta(seconds=10)
+    assert to_timedelta(np.timedelta64(10, "s")) == pd.Timedelta(seconds=10)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        np.int8(2),
+        np.int16(2),
+        np.int32(2),
+        np.int64(2),
+        np.uint8(2),
+        np.uint64(2),
+        np.float16(2.5),
+        np.float32(2.5),
+        np.float64(2.5),
+    ],
+)
+def test_to_timedelta_numpy_scalar_is_seconds(
+    value: np.integer | np.floating,
+) -> None:
+    assert to_timedelta(value) == pd.Timedelta(seconds=float(value))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), np.float32("nan"), np.float64("nan"), "nan", pd.NaT],
+)
+def test_to_timedelta_nan(value: float | np.floating | str) -> None:
+    with pytest.raises(ValueError, match="not a valid timedelta"):
+        to_timedelta(value)
 
 
 def test_to_ndarray() -> None:
