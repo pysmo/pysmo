@@ -63,6 +63,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - **(signal)** Correct multi_multi_delay cc lags, bound max_shift, de-magic a doctest
 - Address Copilot PR review findings
 - Update CI workflow branch triggers and docs from master to main
+- **(lib)** Read NumPy scalars as seconds and reject NaN in to_timedelta
 
 ### 📚 Documentation
 
