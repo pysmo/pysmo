@@ -87,9 +87,9 @@ def http_get(
     url: str,
     fields: dict[str, Any],
     *,
-    timeout_seconds: int | float,
+    timeout_seconds: float,
     request_retries: int,
-    retry_delay_seconds: int | float,
+    retry_delay_seconds: float,
     redirect: bool = True,
 ) -> bytes:
     """Perform an HTTP GET request, retrying transient failures.

@@ -17,22 +17,22 @@ from annotated_types import Ge, Gt, Interval, Le, Lt, Predicate, Timezone
 # Numeric Type Aliases with Constraints
 # ---------------------------------------------------------------------------
 
-type UnitFloat = Annotated[float | int, Interval(ge=0, le=1)]
+type UnitFloat = Annotated[float, Interval(ge=0, le=1)]
 """Number between 0 and 1, inclusive."""
 
 type PositiveInt = Annotated[int, Gt(0)]
 """Integer greater than 0."""
 
-type PositiveNumber = Annotated[int | float, Gt(0)]
+type PositiveNumber = Annotated[float, Gt(0)]
 """Number greater than 0."""
 
-type NonZeroNumber = Annotated[int | float, Predicate(lambda x: x != 0)]
+type NonZeroNumber = Annotated[float, Predicate(lambda x: x != 0)]
 """Number other than 0, of either sign."""
 
-type NegativeNumber = Annotated[int | float, Lt(0)]
+type NegativeNumber = Annotated[float, Lt(0)]
 """Number less than 0."""
 
-type NonNegativeNumber = Annotated[int | float, Ge(0)]
+type NonNegativeNumber = Annotated[float, Ge(0)]
 """Number greater than or equal to 0."""
 
 # ---------------------------------------------------------------------------

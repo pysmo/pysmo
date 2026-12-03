@@ -297,7 +297,7 @@ class SacStation(_SacNested):
         setattr(self._parent, "kcmpnm", value)
 
     @property
-    def latitude(self) -> int | float:
+    def latitude(self) -> float:
         """Station latitude.
 
         Raises:
@@ -309,11 +309,11 @@ class SacStation(_SacNested):
         return self._parent.stla
 
     @latitude.setter
-    def latitude(self, value: int | float) -> None:
+    def latitude(self, value: float) -> None:
         setattr(self._parent, "stla", value)
 
     @property
-    def longitude(self) -> int | float:
+    def longitude(self) -> float:
         """Station longitude.
 
         Raises:
@@ -325,17 +325,17 @@ class SacStation(_SacNested):
         return self._parent.stlo
 
     @longitude.setter
-    def longitude(self, value: int | float) -> None:
+    def longitude(self, value: float) -> None:
         setattr(self._parent, "stlo", value)
 
     @property
-    def elevation(self) -> int | float | None:
+    def elevation(self) -> float | None:
         """Station elevation in metres."""
 
         return self._parent.stel
 
     @elevation.setter
-    def elevation(self, value: int | float | None) -> None:
+    def elevation(self, value: float | None) -> None:
         setattr(self._parent, "stel", value)
 
 
@@ -368,7 +368,7 @@ class SacEvent(_SacNested):
     """
 
     @property
-    def latitude(self) -> int | float:
+    def latitude(self) -> float:
         """Event latitude.
 
         Raises:
@@ -380,11 +380,11 @@ class SacEvent(_SacNested):
         return self._parent.evla
 
     @latitude.setter
-    def latitude(self, value: int | float) -> None:
+    def latitude(self, value: float) -> None:
         setattr(self._parent, "evla", value)
 
     @property
-    def longitude(self) -> int | float:
+    def longitude(self) -> float:
         """Event longitude.
 
         Raises:
@@ -396,11 +396,11 @@ class SacEvent(_SacNested):
         return self._parent.evlo
 
     @longitude.setter
-    def longitude(self, value: int | float) -> None:
+    def longitude(self, value: float) -> None:
         setattr(self._parent, "evlo", value)
 
     @property
-    def depth(self) -> int | float:
+    def depth(self) -> float:
         """Event depth in metres (positive downward from the surface).
 
         Raises:
@@ -412,7 +412,7 @@ class SacEvent(_SacNested):
         return self._parent.evdp * 1000
 
     @depth.setter
-    def depth(self, value: int | float) -> None:
+    def depth(self, value: float) -> None:
         setattr(self._parent, "evdp", value / 1000)
 
     @property

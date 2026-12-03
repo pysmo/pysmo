@@ -27,7 +27,7 @@ is_positive_timedelta = validators.and_(
 """`attrs` validator for a strictly positive `pandas.Timedelta`."""
 
 
-def is_nonzero[T: int | float | complex | None](
+def is_nonzero[T: complex | None](
     instance: object, attribute: Attribute[T], value: T
 ) -> None:
     """Ensure `value` is not exactly zero. Either sign is otherwise permitted."""

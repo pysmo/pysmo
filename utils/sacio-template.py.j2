@@ -50,7 +50,7 @@ SAC_ENUMS_DICT = dict(
 @define(frozen=True)
 class HeaderType:
     definition: str
-    undefined: bool | int | float | str
+    undefined: bool | float | str
     length: int
     format: str
     description: str | None = None
@@ -114,7 +114,7 @@ def _validate_sacenum(instance: "SacIOBase", attribute: Attribute[str], value: s
         raise ValueError(f"{value=} is an invalid enum value for sac attribute {attribute.name}.")
 
 
-def _validate_with_iztype[T: int | float | None](
+def _validate_with_iztype[T: float | None](
     instance: "SacIOBase", attribute: Attribute[T], value: T
 ) -> None:
     old_value = getattr(instance, attribute.name)
@@ -130,14 +130,14 @@ def _validate_with_iztype[T: int | float | None](
 
 
 @overload
-def _null_if_undefined[T: int | float | str](
+def _null_if_undefined[T: float | str](
     value: T, header_name: str, optional: Literal[False]
 ) -> T: ...
 @overload
-def _null_if_undefined[T: int | float | str](
+def _null_if_undefined[T: float | str](
     value: T | None, header_name: str, optional: Literal[True]
 ) -> T | None: ...
-def _null_if_undefined[T: int | float | str](
+def _null_if_undefined[T: float | str](
     value: T | None, header_name: str, optional: bool
 ) -> T | None:
     """Coerce SAC's raw 'undefined' sentinel value for this header's type to None.

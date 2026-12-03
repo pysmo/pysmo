@@ -152,35 +152,35 @@ class SacIO(SacIOBase):
             self._raw_mode = False
 
     @property
-    def depmin(self) -> int | float | None:
+    def depmin(self) -> float | None:
         """Minimum value of dependent variable."""
         if self.npts == 0:
             return None
         return np.min(self.data).item()
 
     @property
-    def depmax(self) -> int | float | None:
+    def depmax(self) -> float | None:
         """Maximum value of dependent variable."""
         if self.npts == 0:
             return None
         return np.max(self.data).item()
 
     @property
-    def depmen(self) -> int | float | None:
+    def depmen(self) -> float | None:
         """Mean value of dependent variable."""
         if self.npts == 0:
             return None
         return np.mean(self.data).item()
 
     @property
-    def e(self) -> int | float:
+    def e(self) -> float:
         """Ending value of the independent variable."""
         if self.npts == 0:
             return self.b
         return self.b + (self.npts - 1) * self.delta
 
     @property
-    def dist(self) -> int | float:
+    def dist(self) -> float:
         """Station to event distance (km)."""
         if (
             self.stla is not None
@@ -196,7 +196,7 @@ class SacIO(SacIOBase):
         raise TypeError("One or more coordinates are None.")
 
     @property
-    def az(self) -> int | float:
+    def az(self) -> float:
         """Event to station azimuth (degrees)."""
         if (
             self.stla is not None
@@ -210,7 +210,7 @@ class SacIO(SacIOBase):
         raise TypeError("One or more coordinates are None.")
 
     @property
-    def baz(self) -> int | float:
+    def baz(self) -> float:
         """Station to event azimuth (degrees)."""
         if (
             self.stla is not None
@@ -224,7 +224,7 @@ class SacIO(SacIOBase):
         raise TypeError("One or more coordinates are None.")
 
     @property
-    def gcarc(self) -> int | float:
+    def gcarc(self) -> float:
         """Station to event great circle arc length (degrees)."""
         if (
             self.stla is not None
@@ -242,28 +242,28 @@ class SacIO(SacIOBase):
         raise TypeError("One or more coordinates are None.")
 
     @property
-    def xminimum(self) -> int | float | None:
+    def xminimum(self) -> float | None:
         """Minimum value of X (Spectral files only)."""
         if self.nxsize == 0 or not self.nxsize:
             return None
         return np.min(self.x).item()
 
     @property
-    def xmaximum(self) -> int | float | None:
+    def xmaximum(self) -> float | None:
         """Maximum value of X (Spectral files only)."""
         if self.nxsize == 0 or not self.nxsize:
             return None
         return np.max(self.x).item()
 
     @property
-    def yminimum(self) -> int | float | None:
+    def yminimum(self) -> float | None:
         """Minimum value of Y (Spectral files only)."""
         if self.nysize == 0 or not self.nysize:
             return None
         return np.min(self.y).item()
 
     @property
-    def ymaximum(self) -> int | float | None:
+    def ymaximum(self) -> float | None:
         """Maximum value of Y (Spectral files only)."""
         if self.nysize == 0 or not self.nysize:
             return None

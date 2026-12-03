@@ -53,7 +53,6 @@ def to_timedelta(
     | timedelta
     | np.timedelta64
     | float
-    | int
     | np.integer
     | np.floating
     | str,

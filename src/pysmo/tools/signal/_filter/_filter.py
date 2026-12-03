@@ -18,7 +18,7 @@ def filter(
     filter_name: FilterName,
     *,
     replace: Literal[False] = ...,
-    **filter_options: bool | int | float,
+    **filter_options: bool | float,
 ) -> None: ...
 
 
@@ -28,7 +28,7 @@ def filter[T: Seismogram](
     filter_name: FilterName,
     *,
     replace: Literal[True],
-    **filter_options: bool | int | float,
+    **filter_options: bool | float,
 ) -> T: ...
 
 
@@ -37,7 +37,7 @@ def filter[T: Seismogram](
     filter_name: FilterName,
     *,
     replace: bool = False,
-    **filter_options: bool | int | float,
+    **filter_options: bool | float,
 ) -> T | None:
     """Apply a specified filter to the input seismogram.
 

@@ -58,7 +58,7 @@ class Station(Location, StationCode, Protocol):
     [`Location`][pysmo.Location], and an optional elevation.
     """
 
-    elevation: int | float | None
+    elevation: float | None
     """Station elevation in metres."""
 
 
