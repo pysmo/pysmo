@@ -10,7 +10,7 @@ import pymseed
 from attrs import cmp_using, define, field, setters, validators
 from pymseed.mstracelist import MS3TraceList, MS3TraceSeg
 
-from pysmo import MiniStationCode, Station
+from pysmo import ChannelCode, SensorCode, channel_key
 from pysmo._types.seismogram import SeismogramEndtimeMixin
 from pysmo.lib.converters import to_timedelta, to_utc_timestamp
 from pysmo.lib.io import write_mseed
@@ -42,6 +42,22 @@ def _segments(tracelist: MS3TraceList) -> list[tuple[str, int, MS3TraceSeg]]:
     ]
 
 
+@define(kw_only=True, frozen=True)
+class _SourceStationCode:
+    """Station codes of an `MSeed`, kept as decoded, without validation."""
+
+    network: str
+    name: str
+
+
+@define(kw_only=True, frozen=True)
+class _SourceSensorCode:
+    """Sensor codes of an `MSeed`, kept as decoded, without validation."""
+
+    location: str
+    station: _SourceStationCode
+
+
 @define(kw_only=True)
 class MSeed(SeismogramEndtimeMixin):
     """Import/export class for one contiguous miniSEED trace segment.
@@ -51,13 +67,14 @@ class MSeed(SeismogramEndtimeMixin):
     `pymseed` trace-list hierarchy is flattened at read time: each
     contiguous segment becomes one `MSeed`.
 
-    miniSEED carries no station coordinates and no event data, only
-    channel identity, timing and samples. `MSeed` exposes the network,
-    station, location and channel codes as read-only properties derived
-    from `sourceid` (an `MSeed` is a [`StationCode`][pysmo.StationCode] at
-    runtime), but not [`Station`][pysmo.Station]. `sourceid` is the single
-    authoritative identity value; to relabel, set it directly. For a
-    `Station`, build a [`MiniStation`][pysmo.MiniStation] (or fetch a
+    miniSEED carries no station location and no event data, only channel
+    codes, timing and samples. `MSeed` is therefore a
+    [`ChannelCode`][pysmo.ChannelCode], but not a
+    [`Channel`][pysmo.Channel]: its `channel` and `sensor` are derived from
+    `sourceid`, and so are the convenience properties `network`, `name`, and
+    `location`. `sourceid` is the single authoritative value for the codes,
+    so relabelling means setting `sourceid`. For a `Channel`, build a
+    [`MiniChannel`][pysmo.MiniChannel] (or fetch a
     [`StationXML`][pysmo.classes.StationXML]) separately and combine.
 
     Use [`from_file`][pysmo.classes.MSeed.from_file] /
@@ -140,6 +157,14 @@ class MSeed(SeismogramEndtimeMixin):
         return pymseed.sourceid2nslc(self.sourceid)[3]
 
     @property
+    def sensor(self) -> SensorCode:
+        """Codes of the sensor, derived from `sourceid` (read-only)."""
+        # A new object on each access: unlike SAC, `seis.sensor is seis.sensor` is False.
+        network, name, location, _ = pymseed.sourceid2nslc(self.sourceid)
+        station = _SourceStationCode(network=network, name=name)
+        return _SourceSensorCode(location=location, station=station)
+
+    @property
     def sample_count(self) -> int:
         """Number of samples, always equal to `len(data)`."""
         return len(self.data)
@@ -168,8 +193,7 @@ class MSeed(SeismogramEndtimeMixin):
         if not segments:
             raise ValueError(f"No miniSEED data found in {source}.")
         segment_lines = "\n".join(
-            f"  {s.network}.{s.name}.{s.location}.{s.channel}  "
-            + f"{s.begin_time} -- {s.end_time}"
+            f"  {'.'.join(channel_key(s))}  {s.begin_time} -- {s.end_time}"
             for s in segments
         )
         raise ValueError(
@@ -253,7 +277,7 @@ class MSeed(SeismogramEndtimeMixin):
 
     @classmethod
     def fetch(
-        cls, *, station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+        cls, *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
     ) -> Self:
         """Fetch and parse a seismogram from EarthScope's FDSN dataselect service.
 
@@ -271,9 +295,7 @@ class MSeed(SeismogramEndtimeMixin):
         instead.
 
         Args:
-            station: Any object satisfying the [`Station`][pysmo.Station]
-                protocol. Provides the network, station code, location, and
-                channel for the request.
+            channel: Codes of the channel to request.
             starttime: Start of the requested time window (UTC).
             endtime: End of the requested time window (UTC).
 
@@ -292,14 +314,13 @@ class MSeed(SeismogramEndtimeMixin):
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
             >>> import pandas as pd
-            >>> from pysmo import MiniStation
+            >>> from pysmo import MiniChannelCode
             >>> from pysmo.classes import MSeed
-            >>> station = MiniStation(
-            ...     name="ANMO", network="IU", location="00", channel="LHZ",
-            ...     latitude=34.945981, longitude=-106.457133,
+            >>> channel = MiniChannelCode.from_codes(
+            ...     network="IU", name="ANMO", location="00", channel="LHZ"
             ... )
             >>> seismogram = MSeed.fetch(
-            ...     station=station,
+            ...     channel=channel,
             ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
             ...     endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
             ... )
@@ -310,13 +331,13 @@ class MSeed(SeismogramEndtimeMixin):
         starttime = to_utc_timestamp(starttime)
         endtime = to_utc_timestamp(endtime)
         waveform_bytes = fetch_mseed(
-            station=station, starttime=starttime, endtime=endtime
+            channel=channel, starttime=starttime, endtime=endtime
         )
         if not waveform_bytes:
             raise ValueError(
                 "No waveform data returned for "
-                + f"{station.network}.{station.name}.{station.location}."
-                + f"{station.channel} between {starttime} and {endtime}."
+                + f"{'.'.join(channel_key(channel))} between {starttime} and "
+                + f"{endtime}."
             )
         return cls.from_bytes(waveform_bytes)
 
@@ -333,10 +354,4 @@ class MSeed(SeismogramEndtimeMixin):
             path: Destination file path. Any existing content is
                 overwritten.
         """
-        identity = MiniStationCode(
-            network=self.network,
-            name=self.name,
-            location=self.location,
-            channel=self.channel,
-        )
-        write_mseed([(identity, self)], path)
+        write_mseed([(self, self)], path)

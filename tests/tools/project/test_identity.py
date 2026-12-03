@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pysmo import MiniEvent, MiniSeismogram, MiniStation, Seismogram, Station
+from pysmo import ChannelCode, MiniChannel, MiniEvent, MiniSeismogram, Seismogram
 from pysmo.tools.project import (
     FetchContext,
     PhaseWindow,
@@ -33,18 +33,18 @@ def dummy_transform(seis: Seismogram, ctx: FetchContext[Any, Any]) -> Seismogram
 
 
 def dummy_fetch(
-    station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> Seismogram:
     return MiniSeismogram(begin_time=starttime, delta=pd.Timedelta(seconds=1), data=[])
 
 
 def another_dummy_fetch(
-    station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> Seismogram:
     return MiniSeismogram(begin_time=starttime, delta=pd.Timedelta(seconds=1), data=[])
 
 
-type ProjectT = PysmoProject[MiniStation, MiniEvent, MiniSeismogram]
+type ProjectT = PysmoProject[MiniChannel, MiniEvent, MiniSeismogram]
 
 
 @attrs.define
@@ -59,7 +59,7 @@ class AttrsFetcherWithPath:
     max_bytes: int | None = None
 
     def __call__(
-        self, station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+        self, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
     ) -> Seismogram:
         return MiniSeismogram(
             begin_time=starttime, delta=pd.Timedelta(seconds=1), data=[]
@@ -76,18 +76,44 @@ class DuckEvent:
 
 @attrs.define
 class DuckStation:
-    name: str
     network: str
-    location: str
-    channel: str
+    name: str
     latitude: float
     longitude: float
     elevation: float | None = None
 
 
+@attrs.define
+class DuckSensor:
+    location: str
+    station: DuckStation
+    latitude: float
+    longitude: float
+    elevation: float | None = None
+    depth: float | None = None
+
+
+@attrs.define
+class DuckChannel:
+    """A `Channel` that, unlike the Mini classes, accepts any location code."""
+
+    channel: str
+    sensor: DuckSensor
+
+
+def duck_channel(location: str) -> DuckChannel:
+    station = DuckStation(
+        network="IU", name="ANMO", latitude=34.9459, longitude=-106.4571
+    )
+    sensor = DuckSensor(
+        location=location, station=station, latitude=34.9459, longitude=-106.4571
+    )
+    return DuckChannel(channel="BHZ", sensor=sensor)
+
+
 class TestEntryIdentity:
     def test_identical_natural_keys_produce_equal_identity(self) -> None:
-        station1 = MiniStation(
+        channel1 = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -95,7 +121,7 @@ class TestEntryIdentity:
             latitude=34.9459,
             longitude=-106.4571,
         )
-        station2 = MiniStation(
+        channel2 = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -107,15 +133,15 @@ class TestEntryIdentity:
         event1 = MiniEvent(latitude=-36.122, longitude=-72.898, depth=22900.0, time=t)
         event2 = MiniEvent(latitude=-36.122, longitude=-72.898, depth=22900.0, time=t)
 
-        entry1 = ProjectEntry(station=station1, event=event1)
-        entry2 = ProjectEntry(station=station2, event=event2)
+        entry1 = ProjectEntry(channel=channel1, event=event1)
+        entry2 = ProjectEntry(channel=channel2, event=event2)
 
         assert entry1.identity == entry2.identity
         assert entry1.identity_components == entry2.identity_components
         assert entry_identity(entry1) == entry1.identity
 
     def test_identity_is_memoised_and_reset_on_field_change(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -124,7 +150,7 @@ class TestEntryIdentity:
             longitude=-106.4571,
         )
         entry = ProjectEntry(
-            station=station,
+            channel=channel,
             starttime=pd.Timestamp("2020-01-01T00:00:00Z"),
             endtime=pd.Timestamp("2020-01-01T00:10:00Z"),
         )
@@ -139,7 +165,7 @@ class TestEntryIdentity:
         assert entry.identity == before_checksum  # checksum is not identity-relevant
 
     def test_identity_recomputes_when_a_nested_field_is_mutated(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -148,17 +174,37 @@ class TestEntryIdentity:
             longitude=-106.4571,
         )
         entry = ProjectEntry(
-            station=station,
+            channel=channel,
             starttime=pd.Timestamp("2020-01-01T00:00:00Z"),
             endtime=pd.Timestamp("2020-01-01T00:10:00Z"),
         )
         before = entry.identity
 
-        entry.station.channel = "HHZ"  # mutate the nested Station, not the field
+        entry.channel.channel = "HHZ"  # mutate the nested Channel, not the field
         assert entry.identity != before
 
+    def test_identity_is_stable(self) -> None:
+        # Changing this digest invalidates every identity users have stored.
+        channel = MiniChannel.from_codes(
+            network="IU",
+            name="ANMO",
+            location="00",
+            channel="BHZ",
+            latitude=34.9459,
+            longitude=-106.4571,
+        )
+        event = MiniEvent(
+            latitude=-36.122,
+            longitude=-72.898,
+            depth=22900.0,
+            time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
+        )
+        assert ProjectEntry(channel=channel, event=event).identity == (
+            "v2:3369942ed609d587ac6718f66eb3f06f150adae127b06822bc12c84a48a00cc1"
+        )
+
     def test_identity_format(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -172,13 +218,13 @@ class TestEntryIdentity:
             depth=22900.0,
             time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
         )
-        entry = ProjectEntry(station=station, event=event)
-        assert re.match(r"^v1:[0-9a-f]{64}$", entry.identity) is not None
-        assert entry.identity.startswith("v1:")
+        entry = ProjectEntry(channel=channel, event=event)
+        assert re.match(r"^v2:[0-9a-f]{64}$", entry.identity) is not None
+        assert entry.identity.startswith("v2:")
         assert len(entry.identity) == 67
 
     def test_lat_lon_jitter_tolerance(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -199,15 +245,15 @@ class TestEntryIdentity:
             latitude=-36.1221, longitude=-72.8980, depth=22900.0, time=t
         )
 
-        base_entry = ProjectEntry(station=station, event=base_event)
-        nudged_entry = ProjectEntry(station=station, event=nudged_event)
-        past_entry = ProjectEntry(station=station, event=past_event)
+        base_entry = ProjectEntry(channel=channel, event=base_event)
+        nudged_entry = ProjectEntry(channel=channel, event=nudged_event)
+        past_entry = ProjectEntry(channel=channel, event=past_event)
 
         assert base_entry.identity == nudged_entry.identity
         assert base_entry.identity != past_entry.identity
 
     def test_depth_jitter_tolerance(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -228,15 +274,15 @@ class TestEntryIdentity:
             latitude=-36.1220, longitude=-72.8980, depth=10060.0, time=t
         )
 
-        base_entry = ProjectEntry(station=station, event=base_event)
-        nudged_entry = ProjectEntry(station=station, event=nudged_event)
-        past_entry = ProjectEntry(station=station, event=past_event)
+        base_entry = ProjectEntry(channel=channel, event=base_event)
+        nudged_entry = ProjectEntry(channel=channel, event=nudged_event)
+        past_entry = ProjectEntry(channel=channel, event=past_event)
 
         assert base_entry.identity == nudged_entry.identity
         assert base_entry.identity != past_entry.identity
 
     def test_origin_time_nudged_by_one_nanosecond_changes_identity(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -253,64 +299,32 @@ class TestEntryIdentity:
             latitude=-36.1220, longitude=-72.8980, depth=22900.0, time=t1
         )
 
-        entry0 = ProjectEntry(station=station, event=event0)
-        entry1 = ProjectEntry(station=station, event=event1)
+        entry0 = ProjectEntry(channel=channel, event=event0)
+        entry1 = ProjectEntry(channel=channel, event=event1)
 
         assert entry0.identity != entry1.identity
 
-    def test_station_location_canonicalisation(self) -> None:
+    def test_location_code_canonicalisation(self) -> None:
         event = MiniEvent(
             latitude=-36.1220,
             longitude=-72.8980,
             depth=22900.0,
             time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
         )
-        s_blank = DuckStation(
-            name="ANMO",
-            network="IU",
-            location="",
-            channel="BHZ",
-            latitude=34.9459,
-            longitude=-106.4571,
-        )
-        s_padded = DuckStation(
-            name="ANMO",
-            network="IU",
-            location="  ",
-            channel="BHZ",
-            latitude=34.9459,
-            longitude=-106.4571,
-        )
-        s_spaced_zero = DuckStation(
-            name="ANMO",
-            network="IU",
-            location=" 0 ",
-            channel="BHZ",
-            latitude=34.9459,
-            longitude=-106.4571,
-        )
-        s_zero_zero = DuckStation(
-            name="ANMO",
-            network="IU",
-            location="00",
-            channel="BHZ",
-            latitude=34.9459,
-            longitude=-106.4571,
-        )
+        e_blank = ProjectEntry(channel=duck_channel(""), event=event)
+        e_padded = ProjectEntry(channel=duck_channel("  "), event=event)
+        e_dashes = ProjectEntry(channel=duck_channel("--"), event=event)
+        e_spaced_zero = ProjectEntry(channel=duck_channel(" 0 "), event=event)
+        e_zero_zero = ProjectEntry(channel=duck_channel("00"), event=event)
 
-        e_blank = ProjectEntry(station=s_blank, event=event)
-        e_padded = ProjectEntry(station=s_padded, event=event)
-        e_spaced_zero = ProjectEntry(station=s_spaced_zero, event=event)
-        e_zero_zero = ProjectEntry(station=s_zero_zero, event=event)
-
-        assert e_blank.identity == e_padded.identity
-        assert e_blank.identity_components["station"]["location"] == ""
-        assert e_spaced_zero.identity_components["station"]["location"] == "0"
+        assert e_blank.identity == e_padded.identity == e_dashes.identity
+        assert e_blank.identity_components["channel"]["location"] == ""
+        assert e_spaced_zero.identity_components["channel"]["location"] == "0"
         assert e_zero_zero.identity != e_blank.identity
         assert e_zero_zero.identity != e_spaced_zero.identity
 
     def test_eventless_entry_with_explicit_window(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -322,8 +336,8 @@ class TestEntryIdentity:
         t1 = pd.Timestamp("2020-01-01T01:00:00Z")
         t2 = pd.Timestamp("2020-01-01T02:00:00Z")
 
-        entry1 = ProjectEntry(station=station, starttime=t0, endtime=t1)
-        entry2 = ProjectEntry(station=station, starttime=t0, endtime=t2)
+        entry1 = ProjectEntry(channel=channel, starttime=t0, endtime=t1)
+        entry2 = ProjectEntry(channel=channel, starttime=t0, endtime=t2)
 
         assert entry1.identity_components["event"] is None
         assert entry1.identity_components["window"] == {
@@ -333,7 +347,7 @@ class TestEntryIdentity:
         assert entry1.identity != entry2.identity
 
     def test_integer_coordinates_match_float_equivalents(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -346,13 +360,13 @@ class TestEntryIdentity:
         # A duck-typed Event exposing integer coordinates.
         int_event = DuckEvent(latitude=12, longitude=34, depth=10000, time=t)
 
-        entry_float = ProjectEntry(station=station, event=float_event)
-        entry_int = ProjectEntry(station=station, event=int_event)
+        entry_float = ProjectEntry(channel=channel, event=float_event)
+        entry_int = ProjectEntry(channel=channel, event=int_event)
 
         assert entry_float.identity == entry_int.identity
 
     def test_negative_zero_normalisation(self) -> None:
-        station = MiniStation(
+        channel = MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -364,8 +378,8 @@ class TestEntryIdentity:
         event_neg = MiniEvent(latitude=-0.0, longitude=-0.0, depth=-0.0, time=t)
         event_pos = MiniEvent(latitude=0.0, longitude=0.0, depth=0.0, time=t)
 
-        entry_neg = ProjectEntry(station=station, event=event_neg)
-        entry_pos = ProjectEntry(station=station, event=event_pos)
+        entry_neg = ProjectEntry(channel=channel, event=event_neg)
+        entry_pos = ProjectEntry(channel=channel, event=event_pos)
 
         assert entry_neg.identity == entry_pos.identity
         assert entry_neg.identity_components["event"] == {
@@ -491,7 +505,7 @@ class TestResolutionContextDigest:
         )
         assert resolution_context_digest(p5) != d1
 
-        p6: PysmoProject[MiniStation, MiniEvent, Seismogram] = PysmoProject(
+        p6: PysmoProject[MiniChannel, MiniEvent, Seismogram] = PysmoProject(
             seismogram_transform=dummy_transform
         )
         assert resolution_context_digest(p6) != d1

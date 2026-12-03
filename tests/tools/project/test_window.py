@@ -8,7 +8,15 @@ import attrs
 import pandas as pd
 import pytest
 
-from pysmo import Event, MiniEvent, MiniSeismogram, MiniStation, Seismogram, Station
+from pysmo import (
+    Channel,
+    ChannelCode,
+    Event,
+    MiniChannel,
+    MiniEvent,
+    MiniSeismogram,
+    Seismogram,
+)
 from pysmo.tools.project import (
     FetchContext,
     PhaseWindow,
@@ -32,15 +40,15 @@ def no_arrival_travel_time_backend(
 
 
 def fake_fetch_seismogram(
-    station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> Seismogram:
     return MiniSeismogram(
         begin_time=starttime, delta=pd.Timedelta(seconds=1), data=[1.0, 2.0, 3.0]
     )
 
 
-def identity_transform[TStation: Station, TEvent: Event](
-    seismogram: Seismogram, context: FetchContext[TStation, TEvent]
+def identity_transform[TChannel: Channel, TEvent: Event](
+    seismogram: Seismogram, context: FetchContext[TChannel, TEvent]
 ) -> Seismogram:
     return seismogram
 
@@ -67,10 +75,10 @@ class TestWindowResult:
 
 class TestPhaseWindow:
     def test_window_derived_from_event(
-        self, station_anmo: MiniStation, event_maule: MiniEvent
+        self, channel_anmo: MiniChannel, event_maule: MiniEvent
     ) -> None:
         window = PhaseWindow(travel_time_backend=fake_travel_time_backend)
-        entry = ProjectEntry(station=station_anmo, event=event_maule)
+        entry = ProjectEntry(channel=channel_anmo, event=event_maule)
         result = window(entry)
 
         expected_reference = event_maule.time + pd.Timedelta(seconds=100.0)
@@ -79,27 +87,27 @@ class TestPhaseWindow:
         assert result.endtime == expected_reference + window.post_pick
 
     def test_custom_phase(
-        self, station_anmo: MiniStation, event_maule: MiniEvent
+        self, channel_anmo: MiniChannel, event_maule: MiniEvent
     ) -> None:
         window = PhaseWindow(phase="S", travel_time_backend=fake_travel_time_backend)
-        entry = ProjectEntry(station=station_anmo, event=event_maule)
+        entry = ProjectEntry(channel=channel_anmo, event=event_maule)
         result = window(entry)
         assert result.reference == event_maule.time + pd.Timedelta(seconds=200.0)
 
     def test_eventless_entry_raises(
-        self, station_anmo: MiniStation, event_maule: MiniEvent
+        self, channel_anmo: MiniChannel, event_maule: MiniEvent
     ) -> None:
-        entry = ProjectEntry(station=station_anmo, event=event_maule)
+        entry = ProjectEntry(channel=channel_anmo, event=event_maule)
         entry.event = None
         window = PhaseWindow(travel_time_backend=fake_travel_time_backend)
         with pytest.raises(ValueError, match="needs an entry with an event"):
             window(entry)
 
     def test_no_predicted_arrival_raises(
-        self, station_anmo: MiniStation, event_maule: MiniEvent
+        self, channel_anmo: MiniChannel, event_maule: MiniEvent
     ) -> None:
         window = PhaseWindow(travel_time_backend=no_arrival_travel_time_backend)
-        entry = ProjectEntry(station=station_anmo, event=event_maule)
+        entry = ProjectEntry(channel=channel_anmo, event=event_maule)
         with pytest.raises(ValueError, match="No 'P' arrival predicted"):
             window(entry)
 
@@ -135,28 +143,28 @@ class TestPhaseWindowValidators:
 
 class TestExplicitWindowPreCheck:
     def test_explicit_window_bypasses_the_resolver(
-        self, station_anmo: MiniStation
+        self, channel_anmo: MiniChannel
     ) -> None:
-        calls: list[ProjectEntry[MiniStation, MiniEvent]] = []
+        calls: list[ProjectEntry[MiniChannel, MiniEvent]] = []
 
-        def spy_window(entry: ProjectEntry[MiniStation, MiniEvent]) -> WindowResult:
+        def spy_window(entry: ProjectEntry[MiniChannel, MiniEvent]) -> WindowResult:
             calls.append(entry)
             raise AssertionError("resolver should not be called")
 
         t0 = pd.Timestamp("2020-01-01T00:00:00Z")
         t1 = pd.Timestamp("2020-01-01T00:10:00Z")
-        entry = ProjectEntry[MiniStation, MiniEvent](
-            station=station_anmo, starttime=t0, endtime=t1
+        entry = ProjectEntry[MiniChannel, MiniEvent](
+            channel=channel_anmo, starttime=t0, endtime=t1
         )
-        captured: list[FetchContext[MiniStation, MiniEvent]] = []
+        captured: list[FetchContext[MiniChannel, MiniEvent]] = []
 
         def capture_transform(
-            seismogram: Seismogram, context: FetchContext[MiniStation, MiniEvent]
+            seismogram: Seismogram, context: FetchContext[MiniChannel, MiniEvent]
         ) -> Seismogram:
             captured.append(context)
             return seismogram
 
-        project: PysmoProject[MiniStation, MiniEvent, Seismogram] = PysmoProject(
+        project: PysmoProject[MiniChannel, MiniEvent, Seismogram] = PysmoProject(
             entries=[entry],
             seismogram_transform=capture_transform,
             fetch_seismogram=fake_fetch_seismogram,

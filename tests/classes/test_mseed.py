@@ -9,7 +9,7 @@ import pandas as pd
 import pymseed
 import pytest
 
-from pysmo import MiniSeismogram, MiniStation, MiniStationCode, Station, StationCode
+from pysmo import ChannelCode, MiniChannelCode, MiniSeismogram, channel_key
 from pysmo.classes import MSeed
 from pysmo.lib.io import write_mseed
 from pysmo.lib.protocols import has_protocol_members
@@ -46,8 +46,10 @@ def make_mseed_bytes(
 class TestRead:
     def test_from_bytes(self) -> None:
         seismogram = MSeed.from_bytes(make_mseed_bytes())
-        assert has_protocol_members(seismogram, StationCode)
-        assert not has_protocol_members(seismogram, Station)
+        # A ChannelCode, not a Channel: its sensor has no location. Only the
+        # type checker can tell, as both protocols have the same member names.
+        code: ChannelCode = seismogram
+        assert has_protocol_members(code, ChannelCode)
         assert seismogram.begin_time == pd.Timestamp("2010-02-27T06:30:00Z")
         assert seismogram.delta == pd.Timedelta(seconds=0.05)
         assert seismogram.sample_count == 100
@@ -61,6 +63,13 @@ class TestRead:
         assert seismogram.name == "ANMO"
         assert seismogram.location == "00"
         assert seismogram.channel == "BHZ"
+        assert channel_key(seismogram) == ("IU", "ANMO", "00", "BHZ")
+        assert seismogram.sensor.location == "00"
+        assert seismogram.sensor.station.name == "ANMO"
+
+    def test_empty_location_code(self) -> None:
+        seismogram = MSeed.from_bytes(make_mseed_bytes(sourceid="FDSN:AK_PAX__B_H_Z"))
+        assert channel_key(seismogram) == ("AK", "PAX", "", "BHZ")
 
     def test_data_is_float64_from_integer_encoding(self) -> None:
         seismogram = MSeed.from_bytes(make_mseed_bytes())
@@ -166,18 +175,13 @@ class TestRealMultiChannel:
 
 class TestFetch:
     @pytest.fixture()
-    def station(self) -> MiniStation:
-        return MiniStation(
-            name="ANMO",
-            network="IU",
-            location="00",
-            channel="BHZ",
-            latitude=34.945981,
-            longitude=-106.457133,
+    def channel(self) -> MiniChannelCode:
+        return MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="00", channel="BHZ"
         )
 
     def test_fetches_and_parses(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannelCode
     ) -> None:
         calls: list[tuple[str, dict[str, object]]] = []
 
@@ -190,7 +194,7 @@ class TestFetch:
         monkeypatch.setattr("pysmo.tools.web.http_get", fake_http_get)
 
         seismogram = MSeed.fetch(
-            station=station,
+            channel=channel,
             starttime=pd.Timestamp("2010-02-27T06:30:00Z"),
             endtime=pd.Timestamp("2010-02-27T06:30:05Z"),
         )
@@ -205,18 +209,18 @@ class TestFetch:
         assert fields["format"] == "miniseed"
 
     def test_no_data_raises(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannelCode
     ) -> None:
         monkeypatch.setattr("pysmo.tools.web.http_get", lambda *args, **kwargs: b"")
         with pytest.raises(ValueError, match="No waveform data returned"):
             MSeed.fetch(
-                station=station,
+                channel=channel,
                 starttime=pd.Timestamp("2010-02-27T06:30:00Z"),
                 endtime=pd.Timestamp("2010-02-27T06:30:05Z"),
             )
 
     def test_gappy_response_raises(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannelCode
     ) -> None:
         monkeypatch.setattr(
             "pysmo.tools.web.http_get",
@@ -224,7 +228,7 @@ class TestFetch:
         )
         with pytest.raises(ValueError, match="contiguous segments"):
             MSeed.fetch(
-                station=station,
+                channel=channel,
                 starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
                 endtime=pd.Timestamp("2010-02-27T06:46:00Z"),
             )
@@ -254,8 +258,8 @@ class TestWrite:
         )
 
     def test_round_trip_float64_lossless(self, tmp_path: Path) -> None:
-        identity = MiniStationCode(
-            name="ANMO", network="IU", location="00", channel="BHZ"
+        identity = MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="00", channel="BHZ"
         )
         seismogram = MiniSeismogram(
             begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
@@ -268,8 +272,8 @@ class TestWrite:
         npt.assert_allclose(recovered.data, seismogram.data, rtol=0, atol=0)
 
     def test_write_to_existing_path(self, tmp_path: Path) -> None:
-        identity = MiniStationCode(
-            name="ANMO", network="IU", location="00", channel="BHZ"
+        identity = MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="00", channel="BHZ"
         )
         seismogram = MiniSeismogram(
             begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
@@ -282,8 +286,8 @@ class TestWrite:
         assert MSeed.from_file(path).sample_count == 10
 
     def test_round_trip_multi_segment_gap(self, tmp_path: Path) -> None:
-        identity = MiniStationCode(
-            name="ANMO", network="IU", location="00", channel="BHZ"
+        identity = MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="00", channel="BHZ"
         )
         first = MiniSeismogram(
             begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
@@ -306,8 +310,8 @@ class TestWrite:
             write_mseed([], tmp_path / "out.mseed")
 
     def test_explicit_sample_type_mismatch_warns(self, tmp_path: Path) -> None:
-        identity = MiniStationCode(
-            name="ANMO", network="IU", location="00", channel="BHZ"
+        identity = MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="00", channel="BHZ"
         )
         seismogram = MiniSeismogram(
             begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
@@ -320,8 +324,8 @@ class TestWrite:
             )
 
     def test_unsupported_dtype_raises(self, tmp_path: Path) -> None:
-        identity = MiniStationCode(
-            name="ANMO", network="IU", location="00", channel="BHZ"
+        identity = MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="00", channel="BHZ"
         )
         # MiniSeismogram coerces its data to float, so use a bare stand-in to
         # get an int16 array in front of write_mseed's dtype guard.

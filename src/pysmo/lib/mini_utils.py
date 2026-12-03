@@ -59,7 +59,7 @@ def proto2mini(proto: type[_AnyProto]) -> tuple[type[_AnyMini], ...]:
         >>> from pysmo.lib.mini_utils import proto2mini
         >>> from pysmo import Location, Event
         >>> proto2mini(Location)
-        (<class 'pysmo.MiniEvent'>, <class 'pysmo.MiniLocation'>, <class 'pysmo.MiniLocationWithDepth'>, <class 'pysmo.MiniStation'>)
+        (<class 'pysmo.MiniEvent'>, <class 'pysmo.MiniLocation'>, <class 'pysmo.MiniSensor'>, <class 'pysmo.MiniStation'>)
         >>>
         ```
 
@@ -69,7 +69,7 @@ def proto2mini(proto: type[_AnyProto]) -> tuple[type[_AnyMini], ...]:
         ```python
         >>> type MyProto = Location | Event
         >>> proto2mini(MyProto)
-        (<class 'pysmo.MiniEvent'>, <class 'pysmo.MiniLocation'>, <class 'pysmo.MiniLocationWithDepth'>, <class 'pysmo.MiniStation'>)
+        (<class 'pysmo.MiniEvent'>, <class 'pysmo.MiniLocation'>, <class 'pysmo.MiniSensor'>, <class 'pysmo.MiniStation'>)
         >>>
         ```
     """
@@ -93,6 +93,12 @@ def matching_pysmo_types(obj: object) -> tuple[type[_AnyProto], ...]:
     declares. Protocols have no runtime instance relationship, so this is not
     an `isinstance` test.
 
+    Two protocols with the same member names cannot be told apart this way.
+    [`Channel`][pysmo.Channel] and [`ChannelCode`][pysmo.ChannelCode] differ
+    only in the type of `sensor`, so an object that has only codes matches
+    `Channel` too. Whether a channel's sensor has a location is therefore a
+    question for the sensor itself, e.g. `hasattr(channel.sensor, "latitude")`.
+
     Args:
         obj: The object (or class) to check.
 
@@ -100,20 +106,21 @@ def matching_pysmo_types(obj: object) -> tuple[type[_AnyProto], ...]:
         Pysmo types that `obj` structurally satisfies, ordered by type name.
 
     Examples:
-        Pysmo types matching instances of
-        [`MiniLocationWithDepth`][pysmo.MiniLocationWithDepth] or the class
-        itself:
+        Pysmo types matching instances of [`MiniEvent`][pysmo.MiniEvent] or
+        the class itself:
 
         ```python
+        >>> import pandas as pd
         >>> from pysmo.lib.mini_utils import matching_pysmo_types
-        >>> from pysmo import MiniLocationWithDepth
+        >>> from pysmo import MiniEvent
         >>>
-        >>> mini = MiniLocationWithDepth(latitude=12, longitude=34, depth=56)
+        >>> time = pd.Timestamp("2010-02-27T06:34:11", tz="UTC")
+        >>> mini = MiniEvent(latitude=12, longitude=34, depth=56, time=time)
         >>> matching_pysmo_types(mini)
-        (<class 'pysmo.Location'>, <class 'pysmo.LocationWithDepth'>)
+        (<class 'pysmo.Event'>, <class 'pysmo.Location'>)
         >>>
-        >>> matching_pysmo_types(MiniLocationWithDepth)
-        (<class 'pysmo.Location'>, <class 'pysmo.LocationWithDepth'>)
+        >>> matching_pysmo_types(MiniEvent)
+        (<class 'pysmo.Event'>, <class 'pysmo.Location'>)
         >>>
         ```
     """

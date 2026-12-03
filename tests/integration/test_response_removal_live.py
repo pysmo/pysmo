@@ -35,7 +35,7 @@ import pytest
 from matplotlib.dates import date2num
 from matplotlib.figure import Figure
 
-from pysmo import MiniEvent, MiniStation
+from pysmo import MiniChannel, MiniEvent
 from pysmo.classes import GeoCsvSeismogram, StationXML
 from pysmo.functions import detrend, taper
 from pysmo.tools.azdist import haversine
@@ -49,8 +49,8 @@ pytestmark = pytest.mark.real_web_request
 
 
 @pytest.fixture()
-def station() -> MiniStation:
-    return MiniStation(
+def channel() -> MiniChannel:
+    return MiniChannel.from_codes(
         name="ANMO",
         network="IU",
         location="00",
@@ -72,20 +72,20 @@ def event() -> MiniEvent:
 
 @pytest.mark.mpl_image_compare(remove_text=True)
 def test_remove_response_pipeline_live(
-    station: MiniStation, event: MiniEvent
+    channel: MiniChannel, event: MiniEvent
 ) -> Figure:
     # Computing a phase-relative window is just the predicted arrival time
     # plus/minus a duration — see travel_times's own Examples.
-    dist = haversine(event, station)
+    dist = haversine(event, channel.sensor)
     arrivals = travel_times(depth=event.depth, distance=dist, phases=["P"])
     predicted_p = event.time + arrivals["P"]
 
     seismogram = GeoCsvSeismogram.fetch(
-        station=station,
+        channel=channel,
         starttime=predicted_p - pd.Timedelta(minutes=2),
         endtime=predicted_p + pd.Timedelta(minutes=15),
     )
-    epoch = StationXML.fetch(station=station, time=seismogram.begin_time)
+    epoch = StationXML.fetch(channel=channel, time=seismogram.begin_time)
     response = epoch.response
 
     assert epoch.network == "IU"

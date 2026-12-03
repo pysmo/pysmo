@@ -45,7 +45,7 @@ class QuakeML:
     mechanisms, picks, arrivals, origin uncertainties and competing
     origin/magnitude solutions in the document are not represented.
 
-    An object satisfying the full [`Station`][pysmo.Station] or
+    An object satisfying the full [`Channel`][pysmo.Channel] or
     [`Event`][pysmo.Event] protocol for another data source is built
     separately (e.g. a [`MiniEvent`][pysmo.MiniEvent], or via
     [`clone_to_mini`][pysmo.functions.clone_to_mini]); `QuakeML` does not

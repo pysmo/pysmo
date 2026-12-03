@@ -6,7 +6,7 @@ from typing import Self
 import pandas as pd
 from attrs import converters, define, field, validators
 
-from pysmo import Station
+from pysmo import ChannelCode
 from pysmo.lib.converters import to_complex_list, to_utc_timestamp
 from pysmo.lib.io._sacpz import _RawSacPzResponse, parse_sacpz
 from pysmo.lib.validators import is_nonzero
@@ -163,7 +163,7 @@ class SacPZ:
         return records[0]
 
     @classmethod
-    def fetch(cls, *, station: Station, time: pd.Timestamp | None = None) -> Self:
+    def fetch(cls, *, channel: ChannelCode, time: pd.Timestamp | None = None) -> Self:
         """Fetch and parse one epoch of instrument response, as SAC PZ.
 
         The response comes from `fdsnws-station` with
@@ -177,9 +177,7 @@ class SacPZ:
         without needing to fetch the full response history first.
 
         Args:
-            station: Any object satisfying the [`Station`][pysmo.Station]
-                protocol. Provides the network, station code, location, and
-                channel for the request.
+            channel: Codes of the channel to request.
             time: Timestamp used to select the response epoch. If `None`,
                 the currently-open epoch is selected.
 
@@ -203,18 +201,17 @@ class SacPZ:
         Examples:
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
-            >>> from pysmo import MiniStation
+            >>> from pysmo import MiniChannelCode
             >>> from pysmo.classes import SacPZ
-            >>> station = MiniStation(
-            ...     name="ANMO", network="IU", location="00", channel="BHZ",
-            ...     latitude=34.945981, longitude=-106.457133,
+            >>> channel = MiniChannelCode.from_codes(
+            ...     network="IU", name="ANMO", location="00", channel="BHZ"
             ... )
-            >>> response = SacPZ.fetch(station=station)
+            >>> response = SacPZ.fetch(channel=channel)
             >>>
             ```
             <!-- skip: end -->
         """
-        text = fetch_sacpz(station=station, time=time)
+        text = fetch_sacpz(channel=channel, time=time)
         return cls.from_text(text)
 
     @classmethod

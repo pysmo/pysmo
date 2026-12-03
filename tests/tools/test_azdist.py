@@ -2,7 +2,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
-from pysmo import Location, MiniLocation, MiniStation
+from pysmo import Location, MiniLocation
 
 
 def test_haversine(
@@ -21,22 +21,8 @@ def test_haversine_clamps_rounding_error(monkeypatch: pytest.MonkeyPatch) -> Non
     """A rounding error pushing the clamped fraction above 1.0 must not raise."""
     from pysmo.tools import azdist
 
-    location1 = MiniStation(
-        name="AAA",
-        network="AA",
-        location="00",
-        channel="AAA",
-        latitude=0.0,
-        longitude=0.0,
-    )
-    location2 = MiniStation(
-        name="BBB",
-        network="BB",
-        location="00",
-        channel="BBB",
-        latitude=0.0,
-        longitude=180.0,
-    )
+    location1 = MiniLocation(latitude=0.0, longitude=0.0)
+    location2 = MiniLocation(latitude=0.0, longitude=180.0)
     # Force sin/cos to 1.0 so `a` evaluates to 2.0, mimicking the
     # floating-point overflow that can occur for near-antipodal points.
     monkeypatch.setattr(azdist.math, "sin", lambda x: 1.0)

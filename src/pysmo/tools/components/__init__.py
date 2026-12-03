@@ -18,6 +18,10 @@ returns the Z, R, and T seismograms.
 [`polarization`][pysmo.tools.components.polarization] returns the
 principal axes of the ground motion, with its rectilinearity and planarity.
 
+[`group_by_instrument`][pysmo.tools.components.group_by_instrument] sorts
+seismograms of several channels into the instruments that recorded them, so
+that each `Components` object is built from components of one instrument.
+
 Rotation computes new components rather than modifying a seismogram, so
 these functions have no `replace` keyword. Processing such as filtering,
 cropping, or resampling is done on the seismograms before building a
@@ -29,6 +33,7 @@ from ..._utils import export_module_names
 _internal_names = set(dir())
 
 from ._components import *
+from ._grouping import *
 from ._orientations import *
 from ._polarization import *
 from ._rotations import *

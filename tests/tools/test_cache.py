@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 from attrs import define
 
-from pysmo import MiniSeismogram, MiniStation, Seismogram, Station
+from pysmo import ChannelCode, MiniChannel, MiniChannelCode, MiniSeismogram, Seismogram
 from pysmo.classes import SAC
 from pysmo.tools.cache import (
     _CREATE_CACHE_INSERT_TRIGGER,
@@ -34,10 +34,12 @@ FETCH_CALLS: list[tuple[str, str, pd.Timestamp, pd.Timestamp]] = []
 
 
 def fake_fetch_raw(
-    *, station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+    *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> bytes:
     """Module-level (not a closure) stand-in for a raw fetch function."""
-    FETCH_CALLS.append((station.channel, station.name, starttime, endtime))
+    FETCH_CALLS.append(
+        (channel.channel, channel.sensor.station.name, starttime, endtime)
+    )
     return RAW_BYTES
 
 
@@ -56,10 +58,10 @@ def _reset_fetch_calls() -> None:
 
 
 @pytest.fixture()
-def station() -> MiniStation:
-    return MiniStation(
-        name="ANMO",
+def channel() -> MiniChannel:
+    return MiniChannel.from_codes(
         network="IU",
+        name="ANMO",
         location="00",
         channel="LHZ",
         latitude=34.945981,
@@ -366,68 +368,91 @@ class TestFetchCache:
     def test_miss_then_hit(
         self,
         cache: FetchCache,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
-        first = cache(station, starttime, endtime)
-        second = cache(station, starttime, endtime)
+        first = cache(channel, starttime, endtime)
+        second = cache(channel, starttime, endtime)
 
         assert len(FETCH_CALLS) == 1
         assert list(first.data) == list(second.data) == [1.0, 2.0, 3.0]
 
-    def test_distinct_station_and_window_both_fetched(
+    def test_distinct_channel_and_window_both_fetched(
         self,
         cache: FetchCache,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
-        other_station = MiniStation(
-            name=station.name,
-            network=station.network,
-            location=station.location,
-            channel="LHN",
-            latitude=station.latitude,
-            longitude=station.longitude,
-        )
-        cache(station, starttime, endtime)
-        cache(other_station, starttime, endtime)
-        cache(station, starttime, endtime + pd.Timedelta(minutes=1))
+        other_channel = MiniChannel(channel="LHN", sensor=channel.sensor)
+        cache(channel, starttime, endtime)
+        cache(other_channel, starttime, endtime)
+        cache(channel, starttime, endtime + pd.Timedelta(minutes=1))
 
         assert len(FETCH_CALLS) == 3
 
-    def test_fetch_key_strips_nslc_padding(
-        self, station: MiniStation, starttime: pd.Timestamp, endtime: pd.Timestamp
-    ) -> None:
-        # SAC-style space-padded codes (past MiniStation's length validators,
-        # hence a duck type) must key to the same row as the trimmed form.
-        @define
-        class PaddedStation:
-            name: str
-            network: str
-            location: str
-            channel: str
-            latitude: float
-            longitude: float
-            elevation: float | None = None
-
-        padded = PaddedStation(
-            name=" ANMO ",
-            network="IU ",
-            location=" 00",
-            channel="LHZ ",
-            latitude=station.latitude,
-            longitude=station.longitude,
+    def test_fetch_key_format_is_stable(self) -> None:
+        # Changing this format orphans every row in existing cache files.
+        channel = MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="--", channel="LHZ"
         )
-        assert _fetch_key(padded, starttime, endtime) == _fetch_key(
-            station, starttime, endtime
+        key = _fetch_key(
+            channel,
+            pd.Timestamp("2010-02-27T06:44:00Z"),
+            pd.Timestamp("2010-02-27T06:54:00Z"),
+        )
+        assert key == (
+            '["IU", "ANMO", "", "LHZ", '
+            + '"2010-02-27T06:44:00+00:00", "2010-02-27T06:54:00+00:00"]'
+        )
+
+    @pytest.mark.parametrize(
+        ("padded", "trimmed"),
+        [
+            ((" IU ", " ANMO", " 00", "LHZ "), ("IU", "ANMO", "00", "LHZ")),
+            (("IU", "ANMO", "--", "LHZ"), ("IU", "ANMO", "", "LHZ")),
+            (("IU", "ANMO", "  ", "LHZ"), ("IU", "ANMO", "", "LHZ")),
+        ],
+    )
+    def test_fetch_key_normalises_codes(
+        self,
+        padded: tuple[str, str, str, str],
+        trimmed: tuple[str, str, str, str],
+        starttime: pd.Timestamp,
+        endtime: pd.Timestamp,
+    ) -> None:
+        # Raw reader codes (past the Mini classes' validation, hence a duck
+        # type) must key to the same row as the normalised form.
+        @define
+        class DuckStationCode:
+            network: str
+            name: str
+
+        @define
+        class DuckSensorCode:
+            location: str
+            station: DuckStationCode
+
+        @define
+        class DuckChannelCode:
+            channel: str
+            sensor: DuckSensorCode
+
+        def duck(codes: tuple[str, str, str, str]) -> DuckChannelCode:
+            network, name, location, code = codes
+            station = DuckStationCode(network=network, name=name)
+            sensor = DuckSensorCode(location=location, station=station)
+            return DuckChannelCode(channel=code, sensor=sensor)
+
+        assert _fetch_key(duck(padded), starttime, endtime) == _fetch_key(
+            duck(trimmed), starttime, endtime
         )
 
     def test_parse_runs_on_both_hit_and_miss(
         self,
         tmp_path: Path,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
@@ -442,15 +467,15 @@ class TestFetchCache:
             fetch_raw=fake_fetch_raw,
             parse=counting_parse,
         )
-        cache(station, starttime, endtime)
-        cache(station, starttime, endtime)
+        cache(channel, starttime, endtime)
+        cache(channel, starttime, endtime)
         # Parsing on the hit too is by design: the cache stores raw bytes.
         assert parse_calls == [1, 1]
 
     def test_parse_returning_sac_seismogram_works_every_call(
         self,
         tmp_path: Path,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
         reference_event_assets: dict[str, Path],
@@ -465,15 +490,15 @@ class TestFetchCache:
             fetch_raw=lambda **_: sac_bytes,
             parse=parse_sac,
         )
-        first = cache(station, starttime, endtime)
-        second = cache(station, starttime, endtime)
+        first = cache(channel, starttime, endtime)
+        second = cache(channel, starttime, endtime)
         assert type(first).__name__ == "SacSeismogram"
         assert (first.data == second.data).all()
 
     def test_reads_legacy_sqlite_archive_database(
         self,
         tmp_path: Path,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
@@ -482,7 +507,7 @@ class TestFetchCache:
         conn = sqlite3.connect(path)
         conn.execute("CREATE TABLE cache (key TEXT PRIMARY KEY, data BLOB NOT NULL)")
         conn.execute("PRAGMA user_version = 1")
-        key = _fetch_key(station, starttime, endtime)
+        key = _fetch_key(channel, starttime, endtime)
         conn.execute(
             "INSERT INTO cache (key, data) VALUES (?, ?)",
             (key, zlib.compress(RAW_BYTES)),
@@ -491,26 +516,52 @@ class TestFetchCache:
         conn.close()
 
         cache = FetchCache(path=path, fetch_raw=fake_fetch_raw, parse=fake_parse)
-        result = cache(station, starttime, endtime)
+        result = cache(channel, starttime, endtime)
         assert len(FETCH_CALLS) == 0  # served from the legacy row
         assert list(result.data) == [1.0, 2.0, 3.0]
+
+    def test_reads_rows_stored_under_the_old_dashes_key(self, tmp_path: Path) -> None:
+        path = tmp_path / "old.sqlite3"
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE cache (key TEXT PRIMARY KEY, data BLOB NOT NULL)")
+        conn.execute("PRAGMA user_version = 1")
+        old_key = (
+            '["IU", "ANMO", "--", "LHZ", '
+            + '"2010-02-27T06:44:00+00:00", "2010-02-27T06:54:00+00:00"]'
+        )
+        conn.execute(
+            "INSERT INTO cache (key, data) VALUES (?, ?)",
+            (old_key, zlib.compress(RAW_BYTES)),
+        )
+        conn.commit()
+        conn.close()
+
+        channel = MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="--", channel="LHZ"
+        )
+        starttime = pd.Timestamp("2010-02-27T06:44:00Z")
+        endtime = pd.Timestamp("2010-02-27T06:54:00Z")
+        cache = FetchCache(path=path, fetch_raw=fake_fetch_raw, parse=fake_parse)
+        assert list(cache(channel, starttime, endtime).data) == [1.0, 2.0, 3.0]
+        assert len(FETCH_CALLS) == 0
+        assert cache._cache.peek(_fetch_key(channel, starttime, endtime)) == RAW_BYTES
 
     def test_pickling_rebuilds_inner_engine(
         self,
         tmp_path: Path,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
         path = tmp_path / "c.sqlite3"
         cache = FetchCache(path=path, fetch_raw=fake_fetch_raw, parse=fake_parse)
-        cache(station, starttime, endtime)
+        cache(channel, starttime, endtime)
         assert cache._cache._conn is not None
 
         restored: FetchCache = pickle.loads(pickle.dumps(cache))
         assert restored._cache._conn is None
 
-        result = restored(station, starttime, endtime)
+        result = restored(channel, starttime, endtime)
         assert list(result.data) == [1.0, 2.0, 3.0]
         assert len(FETCH_CALLS) == 1  # the restored instance still hit the row
 
@@ -525,7 +576,7 @@ class TestFetchCache:
     def test_evicted_entry_refetched(
         self,
         tmp_path: Path,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
     ) -> None:
         probe = FetchCache(
@@ -533,7 +584,7 @@ class TestFetchCache:
             fetch_raw=fake_fetch_raw,
             parse=fake_parse,
         )
-        probe(station, starttime, starttime + pd.Timedelta(minutes=1))
+        probe(channel, starttime, starttime + pd.Timedelta(minutes=1))
         one = (
             probe._cache._connect()
             .execute("SELECT COALESCE(SUM(length(data)), 0) FROM cache")
@@ -550,16 +601,16 @@ class TestFetchCache:
         )
         t0, t1 = starttime, starttime + pd.Timedelta(minutes=1)
         t2, t3 = t1, starttime + pd.Timedelta(minutes=2)
-        cache(station, t0, t1)  # fetch 1
-        cache(station, t2, t3)  # fetch 2, evicts t0
-        cache(station, t0, t1)  # fetch 3, t0 was evicted
+        cache(channel, t0, t1)  # fetch 1
+        cache(channel, t2, t3)  # fetch 2, evicts t0
+        cache(channel, t0, t1)  # fetch 3, t0 was evicted
         assert len(FETCH_CALLS) == 3
 
     def test_garbage_collection_closes_connection_without_warning(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
@@ -568,7 +619,7 @@ class TestFetchCache:
             fetch_raw=fake_fetch_raw,
             parse=fake_parse,
         )
-        cache(station, starttime, endtime)
+        cache(channel, starttime, endtime)
 
         unraisable: list[object] = []
         monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
@@ -588,14 +639,14 @@ class TestFetchCache:
     def test_empty_response_is_not_cached(
         self,
         tmp_path: Path,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
         responses = [b"", b"", RAW_BYTES]
         fetch_calls: list[int] = []
 
-        def flaky_fetch(*, station: Station, **_: object) -> bytes:
+        def flaky_fetch(*, channel: ChannelCode, **_: object) -> bytes:
             fetch_calls.append(1)
             return responses.pop(0)
 
@@ -604,36 +655,36 @@ class TestFetchCache:
         )
         for _ in range(2):
             with pytest.raises(ValueError):  # fake_parse rejects b""
-                cache(station, starttime, endtime)
-        seismogram = cache(station, starttime, endtime)  # data now available
+                cache(channel, starttime, endtime)
+        seismogram = cache(channel, starttime, endtime)  # data now available
         assert list(seismogram.data) == [1.0, 2.0, 3.0]
         assert len(fetch_calls) == 3  # every call re-fetched; nothing stuck
 
     def test_unparseable_response_is_not_cached(
         self,
         tmp_path: Path,
-        station: MiniStation,
+        channel: MiniChannel,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
         responses = [b"garbage", RAW_BYTES]
 
-        def flaky_fetch(*, station: Station, **_: object) -> bytes:
+        def flaky_fetch(*, channel: ChannelCode, **_: object) -> bytes:
             return responses.pop(0)
 
         cache = FetchCache(
             path=tmp_path / "c.sqlite3", fetch_raw=flaky_fetch, parse=fake_parse
         )
         with pytest.raises(ValueError):
-            cache(station, starttime, endtime)
-        seismogram = cache(station, starttime, endtime)
+            cache(channel, starttime, endtime)
+        seismogram = cache(channel, starttime, endtime)
         assert list(seismogram.data) == [1.0, 2.0, 3.0]
 
 
 def test_fetch_mseed_pairing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    station: MiniStation,
+    channel: MiniChannel,
     reference_event_assets: dict[str, Path],
 ) -> None:
     """The recommended reproducible-fetch pairing for PysmoProject's default format."""
@@ -656,8 +707,8 @@ def test_fetch_mseed_pairing(
     starttime = pd.Timestamp("2010-02-27T06:44:00Z")
     endtime = pd.Timestamp("2010-02-27T06:54:00Z")
 
-    first = cache(station, starttime, endtime)
-    second = cache(station, starttime, endtime)
+    first = cache(channel, starttime, endtime)
+    second = cache(channel, starttime, endtime)
 
     assert len(http_calls) == 1  # second call served from the cache
     assert isinstance(first, MSeed)
@@ -665,7 +716,7 @@ def test_fetch_mseed_pairing(
 
 
 @pytest.mark.real_web_request
-def test_fetch_sac_pairing_live(tmp_path: Path, station: MiniStation) -> None:
+def test_fetch_sac_pairing_live(tmp_path: Path, channel: MiniChannel) -> None:
     def parse_sac_zip(raw: bytes) -> Seismogram:
         return SAC.from_zip(raw).seismogram
 
@@ -675,7 +726,7 @@ def test_fetch_sac_pairing_live(tmp_path: Path, station: MiniStation) -> None:
     starttime = pd.Timestamp("2010-02-27T06:44:00Z")
     endtime = pd.Timestamp("2010-02-27T06:54:00Z")
 
-    first = cache(station, starttime, endtime)
-    second = cache(station, starttime, endtime)
+    first = cache(channel, starttime, endtime)
+    second = cache(channel, starttime, endtime)
 
     assert (first.data == second.data).all()

@@ -8,7 +8,7 @@ import numpy.typing as npt
 import pandas as pd
 from attrs import cmp_using, define, field, setters, validators
 
-from pysmo import Station
+from pysmo import ChannelCode, channel_key
 from pysmo._types.seismogram import SeismogramEndtimeMixin
 from pysmo.lib.converters import (
     to_ndarray,
@@ -152,7 +152,7 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
 
     @classmethod
     def fetch(
-        cls, *, station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+        cls, *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
     ) -> Self:
         """Fetch and parse a seismogram from EarthScope's FDSN dataselect service.
 
@@ -163,9 +163,7 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
         here.
 
         Args:
-            station: Any object satisfying the [`Station`][pysmo.Station]
-                protocol. Provides the network, station code, location, and
-                channel for the request.
+            channel: Codes of the channel to request.
             starttime: Start of the requested time window (UTC).
             endtime: End of the requested time window (UTC).
 
@@ -183,14 +181,13 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
             >>> import pandas as pd
-            >>> from pysmo import MiniStation
+            >>> from pysmo import MiniChannelCode
             >>> from pysmo.classes import GeoCsvSeismogram
-            >>> station = MiniStation(
-            ...     name="ANMO", network="IU", location="00", channel="LHZ",
-            ...     latitude=34.945981, longitude=-106.457133,
+            >>> channel = MiniChannelCode.from_codes(
+            ...     network="IU", name="ANMO", location="00", channel="LHZ"
             ... )
             >>> seismogram = GeoCsvSeismogram.fetch(
-            ...     station=station,
+            ...     channel=channel,
             ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
             ...     endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
             ... )
@@ -201,13 +198,13 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
         starttime = to_utc_timestamp(starttime)
         endtime = to_utc_timestamp(endtime)
         waveform_bytes = fetch_geocsvseismogram(
-            station=station, starttime=starttime, endtime=endtime
+            channel=channel, starttime=starttime, endtime=endtime
         )
         if not waveform_bytes.strip():
             raise ValueError(
                 "No waveform data returned for "
-                + f"{station.network}.{station.name}.{station.location}."
-                + f"{station.channel} between {starttime} and {endtime}."
+                + f"{'.'.join(channel_key(channel))} between {starttime} and "
+                + f"{endtime}."
             )
         return cls.from_text(waveform_bytes.decode("utf-8"))
 

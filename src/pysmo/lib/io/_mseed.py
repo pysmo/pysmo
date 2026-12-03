@@ -17,7 +17,7 @@ import numpy.typing as npt
 import pymseed
 from pymseed import DataEncoding, MS3TraceList
 
-from pysmo import Seismogram, StationCode
+from pysmo import ChannelCode, Seismogram, channel_key
 
 from ._atomic import atomic_write
 
@@ -50,7 +50,7 @@ def _sample_type_for(data: npt.NDArray[Any]) -> Literal["i", "f", "d"]:
 
 
 def write_mseed(
-    segments: Sequence[tuple[StationCode, Seismogram]],
+    segments: Sequence[tuple[ChannelCode, Seismogram]],
     path: str | PathLike[str],
     *,
     sample_type: Literal["i", "f", "d"] | None = None,
@@ -71,13 +71,12 @@ def write_mseed(
 
     Args:
         segments: A non-empty sequence of `(identity, seismogram)` pairs.
-            `identity` is any [`StationCode`][pysmo.StationCode] (e.g. a
-            [`MiniStationCode`][pysmo.MiniStationCode], an
+            `identity` is any [`ChannelCode`][pysmo.ChannelCode] (e.g. a
+            [`MiniChannelCode`][pysmo.MiniChannelCode], an
             [`MSeed`][pysmo.classes.MSeed], or a full
-            [`Station`][pysmo.Station]; extra coordinate fields are
-            ignored); it supplies the network, station, location and
-            channel codes. `seismogram` is any
-            [`Seismogram`][pysmo.Seismogram].
+            [`Channel`][pysmo.Channel]), and its
+            [`channel_key`][pysmo.channel_key] gives the codes written.
+            `seismogram` is any [`Seismogram`][pysmo.Seismogram].
         path: Destination file path. Written via a temporary file in the
             target's directory and an atomic replace, so a failed write
             leaves any existing file intact; that directory must be writable.
@@ -100,10 +99,10 @@ def write_mseed(
         ```python
         >>> import numpy as np
         >>> import pandas as pd
-        >>> from pysmo import MiniSeismogram, MiniStationCode
+        >>> from pysmo import MiniChannelCode, MiniSeismogram
         >>> from pysmo.lib.io import write_mseed
-        >>> identity = MiniStationCode(
-        ...     name="ANMO", network="IU", location="00", channel="BHZ"
+        >>> identity = MiniChannelCode.from_codes(
+        ...     network="IU", name="ANMO", location="00", channel="BHZ"
         ... )
         >>> seismogram = MiniSeismogram(
         ...     begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
@@ -135,12 +134,7 @@ def write_mseed(
                 stacklevel=2,
             )
         encodings.add(_SAMPLE_TYPE_TO_ENCODING[resolved_type])
-        sourceid = pymseed.nslc2sourceid(
-            identity.network,
-            identity.name,
-            identity.location,
-            identity.channel,
-        )
+        sourceid = pymseed.nslc2sourceid(*channel_key(identity))
         tracelist.add_data(
             sourceid=sourceid,
             data_samples=data,

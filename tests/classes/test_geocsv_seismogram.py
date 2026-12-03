@@ -7,7 +7,7 @@ import numpy.testing as npt
 import pandas as pd
 import pytest
 
-from pysmo import MiniStation
+from pysmo import MiniChannel
 from pysmo.classes import GeoCsvSeismogram
 
 FIXTURE = (
@@ -103,8 +103,8 @@ class TestGeoCsvSeismogram:
 
 class TestFetch:
     @pytest.fixture()
-    def station(self) -> MiniStation:
-        return MiniStation(
+    def channel(self) -> MiniChannel:
+        return MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -114,7 +114,7 @@ class TestFetch:
         )
 
     def test_fetches_and_parses(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         calls: list[tuple[str, dict[str, object]]] = []
 
@@ -127,7 +127,7 @@ class TestFetch:
         monkeypatch.setattr("pysmo.tools.web.http_get", fake_http_get)
 
         seismogram = GeoCsvSeismogram.fetch(
-            station=station,
+            channel=channel,
             starttime=pd.Timestamp("2010-02-27T06:30:00Z"),
             endtime=pd.Timestamp("2010-02-27T06:30:01Z"),
         )
@@ -145,13 +145,13 @@ class TestFetch:
         assert fields["endtime"] == "2010-02-27T06:30:01+00:00"
 
     def test_no_data_raises(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         monkeypatch.setattr("pysmo.tools.web.http_get", lambda *args, **kwargs: b"\n")
 
         with pytest.raises(ValueError, match="No waveform data returned"):
             GeoCsvSeismogram.fetch(
-                station=station,
+                channel=channel,
                 starttime=pd.Timestamp("2010-02-27T06:30:00Z"),
                 endtime=pd.Timestamp("2010-02-27T06:30:03Z"),
             )

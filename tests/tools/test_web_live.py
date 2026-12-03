@@ -25,7 +25,7 @@ import pytest
 from matplotlib.dates import date2num
 from matplotlib.figure import Figure
 
-from pysmo import MiniEvent, MiniStation
+from pysmo import MiniChannel, MiniEvent, channel_key
 from pysmo.classes import SAC, GeoCsvSeismogram, MSeed, QuakeML, SacPZ
 from pysmo.functions import detrend
 from pysmo.tools.azdist import haversine
@@ -44,8 +44,8 @@ pytestmark = pytest.mark.real_web_request
 
 
 @pytest.fixture()
-def station() -> MiniStation:
-    return MiniStation(
+def channel() -> MiniChannel:
+    return MiniChannel.from_codes(
         name="ANMO",
         network="IU",
         location="00",
@@ -66,15 +66,15 @@ def event() -> MiniEvent:
 
 
 @pytest.mark.mpl_image_compare(remove_text=True)
-def test_fetch_seismogram_live(station: MiniStation, event: MiniEvent) -> Figure:
+def test_fetch_seismogram_live(channel: MiniChannel, event: MiniEvent) -> Figure:
     # Computing a phase-relative window is just the predicted arrival time
     # plus/minus a duration — see travel_times's own Examples.
-    dist = haversine(event, station)
+    dist = haversine(event, channel.sensor)
     arrivals = travel_times(depth=event.depth, distance=dist, phases=["P"])
     predicted_p = event.time + arrivals["P"]
 
     seismogram = GeoCsvSeismogram.fetch(
-        station=station,
+        channel=channel,
         starttime=predicted_p - pd.Timedelta(minutes=2),
         endtime=predicted_p + pd.Timedelta(minutes=8),
     )
@@ -94,8 +94,8 @@ def test_fetch_seismogram_live(station: MiniStation, event: MiniEvent) -> Figure
     return fig
 
 
-def test_fetch_sacpz_live(station: MiniStation) -> None:
-    response = SacPZ.fetch(station=station)
+def test_fetch_sacpz_live(channel: MiniChannel) -> None:
+    response = SacPZ.fetch(channel=channel)
 
     assert response.network == "IU"
     assert response.station == "ANMO"
@@ -104,13 +104,13 @@ def test_fetch_sacpz_live(station: MiniStation) -> None:
     assert response.overall_sensitivity != 0
 
 
-def test_fetch_sacpz_sub_second_time_live(station: MiniStation) -> None:
+def test_fetch_sacpz_sub_second_time_live(channel: MiniChannel) -> None:
     # The natural source of a `time` value is a travel-time computation, so
     # it is always sub-second. Confirm the fdsnws-station SAC-PZ endpoint
     # accepts a fractional-second `.isoformat()` (the retired irisws-sacpz
     # service returned HTTP 500 on one) and still narrows to a single epoch.
     text = fetch_sacpz(
-        station=station, time=pd.Timestamp("2010-02-27T06:37:51.093600Z")
+        channel=channel, time=pd.Timestamp("2010-02-27T06:37:51.093600Z")
     )
 
     responses = SacPZ.all_from_text(text)
@@ -118,27 +118,25 @@ def test_fetch_sacpz_sub_second_time_live(station: MiniStation) -> None:
     assert responses[0].station == "ANMO"
 
 
-def test_fetch_sac_live(station: MiniStation, event: MiniEvent) -> None:
+def test_fetch_sac_live(channel: MiniChannel, event: MiniEvent) -> None:
     # A phase-relative window is deliberately used (rather than a
     # whole-second literal) so starttime/endtime are fractional-second
     # pd.Timestamps -- exactly the shape fdsnws/dataselect must accept
     # directly via .isoformat(), unlike the retired irisws/timeseries
     # endpoint, which required stripping fractional seconds/UTC offsets
     # before every request.
-    dist = haversine(event, station)
+    dist = haversine(event, channel.sensor)
     arrivals = travel_times(depth=event.depth, distance=dist, phases=["P"])
     predicted_p = event.time + arrivals["P"]
 
     sac = SAC.fetch(
-        station=station,
+        channel=channel,
         starttime=predicted_p - pd.Timedelta(minutes=2),
         endtime=predicted_p + pd.Timedelta(minutes=8),
     )
 
     assert isinstance(sac, SAC)
-    assert sac.station.network == "IU"
-    assert sac.station.name == "ANMO"
-    assert sac.station.channel == "LHZ"
+    assert channel_key(sac.channel) == ("IU", "ANMO", "00", "LHZ")
     assert sac.seismogram.delta == pd.Timedelta(seconds=1)
     assert len(sac.seismogram.data) == 600
     assert sac.seismogram.begin_time < predicted_p < sac.seismogram.end_time
@@ -150,7 +148,7 @@ def test_fetch_sac_multiple_segments_live() -> None:
     # multi-segment path -- unlike a real data gap, which could close if
     # the archive is ever backfilled. IU.ANMO.00 records three orthogonal
     # BH? components (BH1, BH2, BHZ).
-    station = MiniStation(
+    channel = MiniChannel.from_codes(
         name="ANMO",
         network="IU",
         location="00",
@@ -162,21 +160,21 @@ def test_fetch_sac_multiple_segments_live() -> None:
     endtime = pd.Timestamp("2010-02-27T06:54:00Z")
 
     with pytest.raises(ValueError, match="3 segments"):
-        SAC.fetch(station=station, starttime=starttime, endtime=endtime)
+        SAC.fetch(channel=channel, starttime=starttime, endtime=endtime)
 
-    archive = fetch_sac(station=station, starttime=starttime, endtime=endtime)
+    archive = fetch_sac(channel=channel, starttime=starttime, endtime=endtime)
     segments = SAC.all_from_zip(archive)
 
     assert len(segments) == 3
     assert all(isinstance(segment, SAC) for segment in segments)
-    assert {segment.station.channel for segment in segments} == {
+    assert {segment.channel.channel for segment in segments} == {
         "BH1",
         "BH2",
         "BHZ",
     }
 
 
-def test_fetch_mseed_live(station: MiniStation) -> None:
+def test_fetch_mseed_live(channel: MiniChannel) -> None:
     # A fractional-second window (rather than a whole-second literal) so
     # starttime/endtime reach dataselect as fractional-second
     # pd.Timestamps via .isoformat() -- the shape fdsnws/dataselect must
@@ -184,7 +182,7 @@ def test_fetch_mseed_live(station: MiniStation) -> None:
     starttime = pd.Timestamp("2010-02-27T06:44:06.069538Z")
     endtime = starttime + pd.Timedelta(minutes=10)
 
-    seismogram = MSeed.fetch(station=station, starttime=starttime, endtime=endtime)
+    seismogram = MSeed.fetch(channel=channel, starttime=starttime, endtime=endtime)
 
     assert isinstance(seismogram, MSeed)
     assert seismogram.sourceid == "FDSN:IU_ANMO_00_L_H_Z"
@@ -200,7 +198,7 @@ def test_fetch_mseed_live(station: MiniStation) -> None:
 
 
 def test_fetch_mseed_multiple_segments_live() -> None:
-    station = MiniStation(
+    channel = MiniChannel.from_codes(
         name="ANMO",
         network="IU",
         location="00",
@@ -212,9 +210,9 @@ def test_fetch_mseed_multiple_segments_live() -> None:
     endtime = pd.Timestamp("2010-02-27T06:54:00Z")
 
     with pytest.raises(ValueError, match="contiguous segments"):
-        MSeed.fetch(station=station, starttime=starttime, endtime=endtime)
+        MSeed.fetch(channel=channel, starttime=starttime, endtime=endtime)
 
-    raw = fetch_mseed(station=station, starttime=starttime, endtime=endtime)
+    raw = fetch_mseed(channel=channel, starttime=starttime, endtime=endtime)
     segments = MSeed.all_from_bytes(raw)
 
     assert len(segments) == 3

@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pysmo import MiniStation
+from pysmo import Channel, MiniChannelCode, MiniSensor, MiniStation, channel_key
 from pysmo.classes import StationXML, resolve_epochs
 from pysmo.exceptions import MissingValueError
 from pysmo.lib.converters import to_azimuth
@@ -22,6 +22,34 @@ SINGLE_EPOCH_FIXTURE = (
 BULK_FIXTURE = (
     Path(__file__).parent.parent / "lib" / "io" / "assets" / "stationxml_anmo_bulk.xml"
 )
+
+SENSOR_BELOW_STATION = b"""\
+<?xml version="1.0"?>
+<FDSNStationXML xmlns="http://www.fdsn.org/xml/station/1">
+  <Network code="IU">
+    <Station code="ANMO">
+      <Latitude>34.9</Latitude><Longitude>-106.5</Longitude><Elevation>1800</Elevation>
+      <Channel code="BHZ" locationCode="00" startDate="2000-01-01T00:00:00">
+        <Latitude>34.95</Latitude><Longitude>-106.46</Longitude>
+        <Elevation>1700</Elevation><Depth>100</Depth>
+      </Channel>
+    </Station>
+  </Network>
+</FDSNStationXML>
+"""
+
+NO_STATION_LOCATION = b"""\
+<?xml version="1.0"?>
+<FDSNStationXML xmlns="http://www.fdsn.org/xml/station/1">
+  <Network code="IU">
+    <Station code="ANMO">
+      <Channel code="BHZ" locationCode="00" startDate="2000-01-01T00:00:00">
+        <Latitude>34.95</Latitude><Longitude>-106.46</Longitude>
+      </Channel>
+    </Station>
+  </Network>
+</FDSNStationXML>
+"""
 
 OVERLAPPING_EPOCHS = b"""\
 <?xml version="1.0"?>
@@ -242,7 +270,7 @@ class TestFromBytes:
         assert epoch.name == "ANMO"
         assert epoch.location == "00"
         assert epoch.channel == "BHZ"
-        assert epoch.latitude == pytest.approx(34.94591)
+        assert epoch.sensor.latitude == pytest.approx(34.94591)
         assert epoch.azimuth == 0
         assert epoch.dip == -90
 
@@ -262,6 +290,31 @@ class TestFromBytes:
             epoch.azimuth
         with pytest.raises(MissingValueError, match="no <Dip>"):
             epoch.dip
+
+    def test_sensor_and_station_locations(self) -> None:
+        epoch = StationXML.from_bytes(SENSOR_BELOW_STATION)
+        channel: Channel = epoch
+        assert channel.sensor.station.latitude == 34.9
+        assert channel.sensor.station.elevation == 1800.0
+        assert channel.sensor.latitude == 34.95
+        assert channel.sensor.elevation == 1700.0
+        assert channel.sensor.depth == 100.0
+
+    @pytest.mark.parametrize("location", ["  ", "--", ""])
+    def test_codes_kept_as_written_and_normalised_by_keys(self, location: str) -> None:
+        xml = SENSOR_BELOW_STATION.replace(
+            b'locationCode="00"', f'locationCode="{location}"'.encode()
+        ).replace(b'code="BHZ"', b'code=" BHZ"')
+        epoch = StationXML.from_bytes(xml)
+        assert epoch.sensor.location == location
+        assert epoch.channel == " BHZ"
+        assert channel_key(epoch) == ("IU", "ANMO", "", "BHZ")
+
+    def test_station_without_location_takes_the_channels(self) -> None:
+        epoch = StationXML.from_bytes(NO_STATION_LOCATION)
+        assert epoch.sensor.station.latitude == epoch.sensor.latitude == 34.95
+        assert epoch.sensor.station.elevation is None
+        assert epoch.sensor.depth is None
 
     def test_station_level_epoch_has_no_orientation(self) -> None:
         epoch = StationXML.from_bytes(STATION_LEVEL)
@@ -459,18 +512,13 @@ class TestAllFromBytes:
 
 class TestFetch:
     @pytest.fixture()
-    def station(self) -> MiniStation:
-        return MiniStation(
-            name="ANMO",
-            network="IU",
-            location="00",
-            channel="LHZ",
-            latitude=34.945981,
-            longitude=-106.457133,
+    def channel(self) -> MiniChannelCode:
+        return MiniChannelCode.from_codes(
+            network="IU", name="ANMO", location="00", channel="LHZ"
         )
 
     def test_single_epoch_fixture(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannelCode
     ) -> None:
         calls: list[tuple[str, dict[str, object]]] = []
 
@@ -483,7 +531,7 @@ class TestFetch:
         monkeypatch.setattr("pysmo.tools.web.http_get", fake_http_get)
 
         epoch = StationXML.fetch(
-            station=station, time=pd.Timestamp("2016-01-01T00:00:00Z")
+            channel=channel, time=pd.Timestamp("2016-01-01T00:00:00Z")
         )
 
         response = epoch.response
@@ -498,20 +546,20 @@ class TestFetch:
         assert fields["level"] == "response"
 
     def test_selects_currently_open_epoch(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannelCode
     ) -> None:
         monkeypatch.setattr(
             "pysmo.tools.web.http_get",
             lambda *args, **kwargs: BULK_FIXTURE.read_bytes(),
         )
 
-        response = StationXML.fetch(station=station).response
+        response = StationXML.fetch(channel=channel).response
 
         assert len(response.poles) == 13
         assert len(response.stages) == 2
 
     def test_selects_historical_epoch_by_time(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannelCode
     ) -> None:
         monkeypatch.setattr(
             "pysmo.tools.web.http_get",
@@ -519,13 +567,13 @@ class TestFetch:
         )
 
         response = StationXML.fetch(
-            station=station, time=pd.Timestamp("1999-01-01T00:00:00Z")
+            channel=channel, time=pd.Timestamp("1999-01-01T00:00:00Z")
         ).response
 
         assert len(response.stages) == 5
 
     def test_no_matching_epoch_raises(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannelCode
     ) -> None:
         monkeypatch.setattr(
             "pysmo.tools.web.http_get",
@@ -533,10 +581,10 @@ class TestFetch:
         )
 
         with pytest.raises(ValueError, match="found 0"):
-            StationXML.fetch(station=station, time=pd.Timestamp("1990-01-01T00:00:00Z"))
+            StationXML.fetch(channel=channel, time=pd.Timestamp("1990-01-01T00:00:00Z"))
 
     def test_overlapping_epochs_raise(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannelCode
     ) -> None:
         monkeypatch.setattr(
             "pysmo.tools.web.http_get",
@@ -544,7 +592,7 @@ class TestFetch:
         )
 
         with pytest.raises(ValueError, match="found 2"):
-            StationXML.fetch(station=station, time=pd.Timestamp("2010-01-01T00:00:00Z"))
+            StationXML.fetch(channel=channel, time=pd.Timestamp("2010-01-01T00:00:00Z"))
 
 
 _MULTI = b"""\
@@ -599,13 +647,10 @@ _T2010 = pd.Timestamp("2010-06-01T00:00:00Z")
 def _epoch(
     network: str, name: str, channel: str, start: str, end: str | None
 ) -> StationXML:
+    station = MiniStation(network=network, name=name, latitude=0.0, longitude=0.0)
     return StationXML(
-        network=network,
-        name=name,
-        location="00",
         channel=channel,
-        latitude=0.0,
-        longitude=0.0,
+        sensor=MiniSensor(location="00", station=station, latitude=0.0, longitude=0.0),
         start_date=start,
         end_date=end,
     )

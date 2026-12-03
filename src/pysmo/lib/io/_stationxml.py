@@ -3,11 +3,12 @@
 [`parse_stationxml`][pysmo.lib.io.parse_stationxml] walks a
 [FDSN StationXML](http://www.fdsn.org/xml/station/) document once and returns
 one uninterpreted `_RawStationEpoch` per `<Channel>` epoch (or per
-`<Station>` for a channel-less `level=station` document): NSLC identity,
-coordinates, the validity window, and (when the document carried one) the
-instrument `_RawResponse`. Interpretation into a
-[`Station`][pysmo.Station]-compatible object with a nested response happens
-one layer up, in [`pysmo.classes.StationXML`][].
+`<Station>` for a channel-less `level=station` document): the codes, the
+channel's and the station's location and elevation, the channel's depth, the
+validity window, and (when the document carried one) the instrument
+`_RawResponse`. Interpretation into a [`Channel`][pysmo.Channel]-compatible
+object with a nested response happens one layer up, in
+[`pysmo.classes.StationXML`][].
 """
 
 import warnings
@@ -71,6 +72,10 @@ class _RawStationEpoch:
     latitude: float
     longitude: float
     elevation: float | None
+    station_latitude: float
+    station_longitude: float
+    station_elevation: float | None
+    depth: float | None
     azimuth: float | None
     dip: float | None
     response: _RawResponse | None
@@ -533,6 +538,22 @@ def parse_stationxml(xml: bytes, *, strict: bool = True) -> list[_RawStationEpoc
                             latitude=latitude,
                             longitude=longitude,
                             elevation=elevation,
+                            station_latitude=(
+                                latitude
+                                if station_coords[0] is None
+                                else station_coords[0]
+                            ),
+                            station_longitude=(
+                                longitude
+                                if station_coords[1] is None
+                                else station_coords[1]
+                            ),
+                            station_elevation=station_coords[2],
+                            depth=(
+                                _optional_child_float(elem, "Depth")
+                                if channels
+                                else None
+                            ),
                             azimuth=_optional_child_float(elem, "Azimuth"),
                             dip=_optional_child_float(elem, "Dip"),
                             response=(
