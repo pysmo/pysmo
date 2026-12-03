@@ -79,6 +79,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - Add serialisation usage chapter
 - **(project)** Restructure module docs around the three pipeline stages
 - Remove unused refs.bib
+- Update ICCS pick screenshot
 
 ### 📦 Miscellaneous
 
