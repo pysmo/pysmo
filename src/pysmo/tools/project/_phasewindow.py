@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 from attrs import define, field, validators
 
-from pysmo import Event, Station
+from pysmo import Channel, Event, station_key
 from pysmo.lib.converters import to_timedelta
 from pysmo.tools.azdist import haversine
 from pysmo.tools.traveltime import TravelTimeBackend, builtin_backend
@@ -71,10 +71,13 @@ class PhaseWindow:
     attrs instance with only picklable fields; not a lambda or closure.
     """
 
-    def __call__[TS: Station, TE: Event](
-        self, entry: ProjectEntry[TS, TE]
+    def __call__[TC: Channel, TE: Event](
+        self, entry: ProjectEntry[TC, TE]
     ) -> WindowResult:
         """Resolve the window for `entry`.
+
+        The distance is measured from the event to the station of the
+        entry's channel.
 
         Raises:
             ValueError: If `entry` has no event, or no `phase` arrival is
@@ -84,15 +87,15 @@ class PhaseWindow:
             raise ValueError(
                 "PhaseWindow needs an entry with an event to derive a window."
             )
-        distance = haversine(entry.event, entry.station)
+        station = entry.channel.sensor.station
+        distance = haversine(entry.event, station)
         arrivals = self.travel_time_backend(
             depth=entry.event.depth, distance=distance, phases=[self.phase]
         )
         if self.phase not in arrivals:
             raise ValueError(
                 f"No {self.phase!r} arrival predicted for "
-                + f"{entry.station.network}.{entry.station.name} at this "
-                + "distance/depth."
+                + f"{'.'.join(station_key(station))} at this distance/depth."
             )
         reference = entry.event.time + arrivals[self.phase]
         return WindowResult(

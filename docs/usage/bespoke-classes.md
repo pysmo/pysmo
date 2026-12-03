@@ -228,7 +228,8 @@ live view is not one. Calling a function with `replace=True` on a
 
 `copy.deepcopy` runs into a related but different trap. Deep-copying a whole
 [`SAC`][pysmo.classes.SAC] instance works correctly. Its
-`__attrs_post_init__` rebuilds `seismogram`, `station` and `event` around one
+`__attrs_post_init__` rebuilds `seismogram`, `station`, `event` and the other
+helper views around one
 new, copied `SacIO` instance, so they still agree with each other, exactly as
 the originals did. Deep-copying just `sac.seismogram` on its own does not:
 

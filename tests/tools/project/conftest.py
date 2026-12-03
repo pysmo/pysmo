@@ -1,14 +1,14 @@
 import pandas as pd
 import pytest
 
-from pysmo import MiniEvent, MiniStation
+from pysmo import MiniChannel, MiniEvent
 
 
 @pytest.fixture()
-def station_anmo() -> MiniStation:
-    return MiniStation(
-        name="ANMO",
+def channel_anmo() -> MiniChannel:
+    return MiniChannel.from_codes(
         network="IU",
+        name="ANMO",
         location="00",
         channel="LHZ",
         latitude=34.945981,
@@ -17,10 +17,10 @@ def station_anmo() -> MiniStation:
 
 
 @pytest.fixture()
-def station_cacb() -> MiniStation:
-    return MiniStation(
-        name="CACB",
+def channel_cacb() -> MiniChannel:
+    return MiniChannel.from_codes(
         network="BL",
+        name="CACB",
         location="00",
         channel="BHZ",
         latitude=-21.680301,

@@ -1,9 +1,9 @@
 # flake8: noqa: E402
-"""On-demand fetching and preparation of waveforms for stations and events.
+"""On-demand fetching and preparation of waveforms for channels and events.
 
 A [`PysmoProject`][pysmo.tools.project.PysmoProject] describes a pipeline that
-fetches waveforms for a list of stations and prepares them for further
-processing. The time window for each station is either derived from an event
+fetches waveforms for a list of channels and prepares them for further
+processing. The time window for each channel is either derived from an event
 or set explicitly. A project holds no waveform data itself, only its entries
 and the functions that carry out each stage of the pipeline. There are three
 stages, each with a default that can be replaced.
@@ -12,7 +12,7 @@ stages, each with a default that can be replaced.
 
 Projects are built from a list of
 [`ProjectEntry`][pysmo.tools.project.ProjectEntry] objects. Each entry holds
-a station, plus an event, an explicit window (`starttime`/`endtime`), or
+a channel, plus an event, an explicit window (`starttime`/`endtime`), or
 both. The event is optional: an entry without one just needs an explicit
 window. The first stage resolves each entry to an absolute fetch window, a [`WindowResult`][pysmo.tools.project.WindowResult]:
 
@@ -39,7 +39,7 @@ Explicit -->|No| Window --> Result
 
 Tip: Custom window resolvers
     The `window` resolver holds the project's windowing policy: given an
-    event and a station, it decides which stretch of time to fetch.
+    event and a channel, it decides which stretch of time to fetch.
     `PhaseWindow` places it around a predicted phase arrival. A custom
     [`WindowResolver`][pysmo.tools.project.WindowResolver] can apply any
     other rule, such as a fixed span after the origin time, or a window
@@ -47,7 +47,7 @@ Tip: Custom window resolvers
 
 ## Stage 2: Seismogram fetch
 
-The second stage downloads the raw waveform for the entry's station over the
+The second stage downloads the raw waveform for the entry's channel over the
 resolved window, using the project's `fetch_seismogram`. The default fetches
 miniSEED from the EarthScope FDSN dataselect service via
 [`MSeed.fetch`][pysmo.classes.MSeed.fetch], and goes to the network on every
@@ -57,12 +57,12 @@ later fetch that returns different data is reported.
 
 ```mermaid
 flowchart LR
-Station(["`**ProjectEntry.station**`"])
+Channel(["`**ProjectEntry.channel**`"])
 Window(["`**WindowResult**`"])
 Fetch["`**fetch_seismogram**
 default: **MSeed.fetch**`"]
 Raw(["`**Seismogram**`"])
-Station --> Fetch
+Channel --> Fetch
 Window --> Fetch
 Fetch --> Raw
 ```
@@ -116,18 +116,18 @@ earthquake:
 
 ```python
 >>> import pandas as pd
->>> from pysmo import MiniEvent, MiniStation
+>>> from pysmo import MiniChannel, MiniEvent
 >>> from pysmo.tools.project import ProjectEntry, PysmoProject
 >>>
->>> station_anmo = MiniStation(
-...     name="ANMO", network="IU", location="00", channel="LHZ",
+>>> channel_anmo = MiniChannel.from_codes(
+...     network="IU", name="ANMO", location="00", channel="LHZ",
 ...     latitude=34.945981, longitude=-106.457133,
 ... )
 >>> event_maule = MiniEvent(
 ...     latitude=-36.122, longitude=-72.898, depth=22900.0,
 ...     time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
 ... )
->>> entry = ProjectEntry(station=station_anmo, event=event_maule)
+>>> entry = ProjectEntry(channel=channel_anmo, event=event_maule)
 >>> project = PysmoProject(entries=[entry])
 >>>
 ```
@@ -135,9 +135,9 @@ earthquake:
 Discovery methods only inspect `entries` and fetch no data:
 
 ```python
->>> len(project.stations)
+>>> len(project.channels)
 1
->>> project.events_for(station_anmo)
+>>> project.events_for(channel_anmo)
 [MiniEvent(time=Timestamp('2010-02-27 06:34:11.530000+0000', tz='UTC'),
            latitude=-36.122, longitude=-72.898, depth=22900.0)]
 >>>
@@ -162,7 +162,7 @@ Fetching the seismogram runs stages 2 and 3: the default
 
 <!-- skip: start if(not run_real_web_requests) -->
 ```python
->>> seismogram = project.seismogram(station_anmo, event_maule)
+>>> seismogram = project.seismogram(channel_anmo, event_maule)
 >>> type(seismogram).__name__
 'MiniSeismogram'
 >>>
@@ -171,16 +171,16 @@ Fetching the seismogram runs stages 2 and 3: the default
 
 ## Building entries
 
-A project may cover too many stations and events to write each
-`ProjectEntry` by hand. [`build_entries`][pysmo.tools.project.build_entries]
-creates the entries from lists of stations and events: it pairs every
-station with every event and keeps the pairs an optional filter function
-accepts. Its inputs are plain lists of stations and events. In the example
-below, they are parsed from a station inventory and an event catalogue, then
-narrowed with list comprehensions. The project is generic over the event and
-station types it is built from, so `project.events` / `project.stations`
-return those concrete types, not the bare [`Event`][pysmo.Event] /
-[`Station`][pysmo.Station] protocols.
+A project may cover too many channels and events to write each `ProjectEntry`
+by hand. [`build_entries`][pysmo.tools.project.build_entries] creates the
+entries from lists of channels and events: it pairs every channel with every
+event and keeps the pairs an optional filter function accepts. Its inputs are
+plain lists of channels and events. In the example below, they are parsed
+from a station inventory and an event catalogue, then narrowed with list
+comprehensions. The project is generic over the event and channel types it is
+built from, so `project.events` / `project.channels` return those concrete
+types, not the bare [`Event`][pysmo.Event] / [`Channel`][pysmo.Channel]
+protocols.
 
 ??? quote "example_catalogue.xml"
     ```xml
@@ -194,7 +194,7 @@ return those concrete types, not the bare [`Event`][pysmo.Event] /
 
 ```python
 >>> from pathlib import Path
->>> from pysmo import Event, Station
+>>> from pysmo import Channel, Event
 >>> from pysmo.classes import QuakeML, StationXML, resolve_epochs
 >>> from pysmo.tools.azdist import haversine
 >>> from pysmo.tools.project import build_entries
@@ -203,17 +203,17 @@ return those concrete types, not the bare [`Event`][pysmo.Event] /
 >>> strong = [e for e in events if (e.magnitude or 0) >= 8.0]
 >>> inventory = StationXML.all_from_bytes(Path("example_inventory.xml").read_bytes())
 >>> bhz = [e for e in inventory if e.channel == "BHZ"]
->>> stations = resolve_epochs(bhz, strong[0].time)
->>> len(strong), len(stations)
+>>> channels = resolve_epochs(bhz, strong[0].time)
+>>> len(strong), len(channels)
 (1, 1)
 >>>
->>> def teleseismic_p(station: Station, event: Event) -> bool:
-...     return haversine(event, station) <= 95.0
->>> entries = build_entries(stations, strong, teleseismic_p)
+>>> def teleseismic_p(channel: Channel, event: Event) -> bool:
+...     return haversine(event, channel.sensor.station) <= 95.0
+>>> entries = build_entries(channels, strong, teleseismic_p)
 >>> project_from_catalogue = PysmoProject(entries=entries)
 >>> [type(e).__name__ for e in project_from_catalogue.events]
 ['QuakeML']
->>> [type(s).__name__ for s in project_from_catalogue.stations]
+>>> [type(c).__name__ for c in project_from_catalogue.channels]
 ['StationXML']
 >>>
 ```
@@ -223,7 +223,7 @@ in-memory cache is keyed by entry content, not list position:
 
 ```python
 >>> project_from_catalogue.entries.extend(
-...     build_entries(stations, strong, teleseismic_p)
+...     build_entries(channels, strong, teleseismic_p)
 ... )
 >>> len(project_from_catalogue.entries)
 2
@@ -241,7 +241,7 @@ resolver is then not used:
 >>> fixed_window_project = PysmoProject(
 ...     entries=[
 ...         ProjectEntry(
-...             station=station_anmo,
+...             channel=channel_anmo,
 ...             starttime="2010-02-27T05:00:00Z",
 ...             endtime="2010-02-27T06:00:00Z",
 ...         )
@@ -249,7 +249,7 @@ resolver is then not used:
 ... )
 >>> fixed_window_project.events
 []
->>> fixed_window_project.events_for(station_anmo)
+>>> fixed_window_project.events_for(channel_anmo)
 [None]
 >>>
 ```
@@ -279,7 +279,7 @@ instead of the default iasp91:
 ### Caching downloads
 
 A [`FetchCache`][pysmo.tools.cache.FetchCache] as `fetch_seismogram` stores
-each downloaded waveform on disk, so a station/window already fetched once
+each downloaded waveform on disk, so a channel/window already fetched once
 is read back locally on a later run, rather than re-fetched. Here it wraps
 the same miniSEED download the default uses:
 
@@ -299,9 +299,9 @@ the same miniSEED download the default uses:
 >>> download_cached_project = PysmoProject(
 ...     entries=[entry], fetch_seismogram=waveform_cache
 ... )
->>> one = download_cached_project.seismogram(station_anmo, event_maule)  # miss: fetched and stored
+>>> one = download_cached_project.seismogram(channel_anmo, event_maule)  # miss: fetched and stored
 >>> download_cached_project.clear_cache()
->>> one_again = download_cached_project.seismogram(station_anmo, event_maule)  # hit: read from disk
+>>> one_again = download_cached_project.seismogram(channel_anmo, event_maule)  # hit: read from disk
 >>>
 ```
 <!-- skip: end -->
@@ -330,10 +330,10 @@ rather than a plain function so `pre_filt` is configurable per instance:
 ...     pre_filt: tuple[float, float, float, float]
 ...
 ...     def __call__(
-...         self, seismogram: Seismogram, context: FetchContext[Station, Event]
+...         self, seismogram: Seismogram, context: FetchContext[Channel, Event]
 ...     ) -> MiniIccsSeismogram:
 ...         response = StationXML.fetch(
-...             station=context.entry.station, time=context.starttime
+...             channel=context.entry.channel, time=context.starttime
 ...         ).response
 ...         corrected = clone_to_mini(
 ...             MiniIccsSeismogram, seismogram, update={"initial_pick": context.reference}
@@ -359,7 +359,7 @@ fetch; the result goes straight into `ICCS`:
 
 <!-- skip: start if(not run_real_web_requests) -->
 ```python
->>> one = iccs_project.seismogram(station_anmo, event_maule)
+>>> one = iccs_project.seismogram(channel_anmo, event_maule)
 >>> isinstance(one, MiniIccsSeismogram)
 True
 >>> iccs = ICCS(seismograms=iccs_project.seismograms_for(event_maule))
@@ -392,9 +392,9 @@ transform makes itself are skipped. The waveform is still fetched by
 >>> transform_cached_project = PysmoProject(
 ...     entries=[entry], seismogram_transform=transform_cache
 ... )
->>> one = transform_cached_project.seismogram(station_anmo, event_maule)  # miss: transformed and stored
+>>> one = transform_cached_project.seismogram(channel_anmo, event_maule)  # miss: transformed and stored
 >>> transform_cached_project.clear_cache()
->>> one_again = transform_cached_project.seismogram(station_anmo, event_maule)  # hit: read from disk
+>>> one_again = transform_cached_project.seismogram(channel_anmo, event_maule)  # hit: read from disk
 >>> isinstance(one_again, MiniSeismogram)
 True
 >>>
@@ -433,7 +433,7 @@ string. These allow a seismogram to be referred to outside the project, and
 changes to the project or the archive data to be detected:
 
 - [`entry.identity`][pysmo.tools.project.ProjectEntry.identity] identifies
-  an entry by its station, event, and explicit window. It is computed
+  an entry by its channel, event, and explicit window. It is computed
   without fetching anything. Passing it to
   [`project.get(identity)`][pysmo.tools.project.PysmoProject.get] fetches
   and transforms that entry, also on a project whose entries have never been
@@ -446,18 +446,18 @@ changes to the project or the archive data to be detected:
   the waveform fetched for an entry, and only exists after the first fetch. A later fetch with a different checksum
   means the archive data have changed (see stage 2).
 
-An entry built from the same station and event has the same identity, and
+An entry built from the same channel and event has the same identity, and
 no checksum until it is fetched. Changing the `window` resolver changes the
 digest:
 
 ```python
 >>> from pysmo.tools.project import PhaseWindow
 >>>
->>> same_entry = ProjectEntry(station=station_anmo, event=event_maule)
+>>> same_entry = ProjectEntry(channel=channel_anmo, event=event_maule)
 >>> same_entry.identity == entry.identity
 True
 >>> same_entry.identity[:3]
-'v1:'
+'v2:'
 >>> same_entry.checksum is None
 True
 >>>

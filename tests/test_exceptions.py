@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from pysmo import MiniOrientation, Orientation
+from pysmo import MiniOrientation, MiniSensor, MiniStation, Orientation
 from pysmo.classes import SAC, StationXML
 from pysmo.exceptions import MissingValueError
 
@@ -26,13 +26,12 @@ def _orientation_or_none(orientation: Orientation) -> tuple[float, float] | None
 
 def test_missing_orientation_through_protocol() -> None:
     """Every Orientation implementation signals a missing value the same way."""
+    station = MiniStation(network="IU", name="ANMO", latitude=34.9, longitude=-106.5)
     stationxml = StationXML(
-        network="IU",
-        name="ANMO",
-        location="00",
         channel="BHZ",
-        latitude=34.9,
-        longitude=-106.5,
+        sensor=MiniSensor(
+            location="00", station=station, latitude=34.9, longitude=-106.5
+        ),
         start_date=pd.Timestamp("2000-01-01T00:00:00Z"),
     )
     implementations: list[Orientation] = [SAC().orientation, stationxml]

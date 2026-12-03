@@ -21,16 +21,20 @@ subpackages.
 from importlib.metadata import version
 
 from ._types import (
+    Channel,
+    ChannelCode,
     Event,
     Location,
-    LocationWithDepth,
+    MiniChannel,
+    MiniChannelCode,
     MiniEvent,
     MiniLocation,
-    MiniLocationWithDepth,
     MiniOrientation,
     MiniResponse,
     MiniResponseStage,
     MiniSeismogram,
+    MiniSensor,
+    MiniSensorCode,
     MiniStagedResponse,
     MiniStation,
     MiniStationCode,
@@ -38,9 +42,15 @@ from ._types import (
     Response,
     ResponseStage,
     Seismogram,
+    Sensor,
+    SensorCode,
     StagedResponse,
     Station,
     StationCode,
+    channel_key,
+    instrument_key,
+    sensor_key,
+    station_key,
 )
 from ._utils import export_module_names
 
@@ -50,9 +60,12 @@ type _BaseProto = (
     Seismogram
     | Station
     | StationCode
+    | Sensor
+    | SensorCode
+    | Channel
+    | ChannelCode
     | Event
     | Location
-    | LocationWithDepth
     | Orientation
     | Response
     | StagedResponse
@@ -62,9 +75,12 @@ type _BaseMini = (
     MiniSeismogram
     | MiniStation
     | MiniStationCode
+    | MiniSensor
+    | MiniSensorCode
+    | MiniChannel
+    | MiniChannelCode
     | MiniEvent
     | MiniLocation
-    | MiniLocationWithDepth
     | MiniOrientation
     | MiniResponse
     | MiniStagedResponse
@@ -73,16 +89,20 @@ type _BaseMini = (
 
 
 __all__ = [
+    "Channel",
+    "ChannelCode",
     "Event",
     "Location",
-    "LocationWithDepth",
+    "MiniChannel",
+    "MiniChannelCode",
     "MiniEvent",
     "MiniLocation",
-    "MiniLocationWithDepth",
     "MiniOrientation",
     "MiniResponse",
     "MiniResponseStage",
     "MiniSeismogram",
+    "MiniSensor",
+    "MiniSensorCode",
     "MiniStagedResponse",
     "MiniStation",
     "MiniStationCode",
@@ -90,9 +110,15 @@ __all__ = [
     "Response",
     "ResponseStage",
     "Seismogram",
+    "Sensor",
+    "SensorCode",
     "StagedResponse",
     "Station",
     "StationCode",
+    "channel_key",
+    "instrument_key",
+    "sensor_key",
+    "station_key",
 ]
 
 

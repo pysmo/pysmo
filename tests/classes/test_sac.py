@@ -10,7 +10,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pysmo import MiniStation
+from pysmo import Channel, MiniChannel, Sensor, Station, channel_key
 from pysmo.classes import SAC
 from pysmo.exceptions import MissingValueError
 from pysmo.lib.converters import to_azimuth
@@ -192,7 +192,6 @@ class TestSAC:
         sacio = SacIO.from_file(sacfile)
         assert sacstation.name == sacio.kstnm
         assert sacstation.network == sacio.knetwk
-        assert sacstation.location == sacio.khole
         assert sacstation.latitude == sacio.stla == pytest.approx(34.945980072021484)
         assert sacstation.longitude == sacio.stlo == pytest.approx(-106.4571304321289)
         assert sacstation.elevation == sacio.stel == pytest.approx(1671.0)
@@ -237,13 +236,51 @@ class TestSAC:
         sac.native.knetwk = None
         with pytest.raises(MissingValueError):
             sacstation.network
-        # Unlike the other station identifiers, a missing location code is
-        # common and not treated as an error - it defaults to "".
+
+        # A station is a station only: the codes of lower levels are not on it.
+        assert not hasattr(sacstation, "channel")
+        assert not hasattr(sacstation, "location")
+
+    def test_sac_as_sensor_and_channel(self, sacfile: Path) -> None:
+        sac = SAC.from_file(sacfile)
+        sacio = SacIO.from_file(sacfile)
+        sensor = sac.sensor
+        channel = sac.channel
+
+        assert channel.sensor is sensor
+        assert sensor.station is sac.station
+        assert sensor.location == sacio.khole
+        assert channel.channel == sacio.kcmpnm
+        assert channel_key(channel) == ("IU", "ANMO", "00", "BHZ")
+
+        # SAC has one location: the sensor reads and writes the station headers.
+        assert sensor.latitude == sac.station.latitude
+        sensor.latitude = 23.3
+        assert sac.station.latitude == 23.3 == sac.native.stla
+        sensor.elevation = 100
+        assert sac.station.elevation == 100 == sac.native.stel
+        sensor.depth = 12.5
+        assert sensor.depth == 12.5 == sac.native.stdp
+
+        sensor.location = "10"
+        assert sac.native.khole == "10"
+        channel.channel = "BHN"
+        assert sac.native.kcmpnm == "BHN"
+
+        # A missing location code is common and returned as "".
         sac.native.khole = None
-        assert sacstation.location == ""
+        assert sensor.location == ""
         sac.native.kcmpnm = None
         with pytest.raises(MissingValueError):
-            sacstation.channel
+            channel.channel
+
+    def test_sac_views_typing(self, sacfile: Path) -> None:
+        sac = SAC.from_file(sacfile)
+        station: Station = sac.station
+        sensor: Sensor = sac.sensor
+        channel: Channel = sac.channel
+        assert channel.sensor.station is station
+        assert sensor is channel.sensor
 
     def test_sac_as_event(self, sacfile: Path) -> None:
         sac = SAC.from_file(sacfile)
@@ -401,7 +438,7 @@ class TestFetch:
         self,
         monkeypatch: pytest.MonkeyPatch,
         assets: dict[str, Path],
-        mini_station: MiniStation,
+        mini_channel: MiniChannel,
     ) -> None:
         sac_bytes = assets["orgfile"].read_bytes()
         calls: list[tuple[str, dict[str, object]]] = []
@@ -415,26 +452,26 @@ class TestFetch:
         monkeypatch.setattr("pysmo.tools.web.http_get", fake_http_get)
 
         sac = SAC.fetch(
-            station=mini_station,
+            channel=mini_channel,
             starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
             endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
         )
 
         assert isinstance(sac, SAC)
-        assert sac.station.network == mini_station.network
-        assert sac.station.name == mini_station.name
+        assert channel_key(sac.channel) == channel_key(mini_channel)
 
         _, fields = calls[0]
-        assert fields["net"] == mini_station.network
-        assert fields["sta"] == mini_station.name
-        assert fields["loc"] == mini_station.location
-        assert fields["cha"] == mini_station.channel
+        network, name, location, code = channel_key(mini_channel)
+        assert fields["net"] == network
+        assert fields["sta"] == name
+        assert fields["loc"] == location
+        assert fields["cha"] == code
         assert fields["format"] == "sac.zip"
         assert fields["starttime"] == "2010-02-27T06:44:00+00:00"
         assert fields["endtime"] == "2010-02-27T06:54:00+00:00"
 
     def test_empty_response_raises(
-        self, monkeypatch: pytest.MonkeyPatch, mini_station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, mini_channel: MiniChannel
     ) -> None:
         """dataselect returns an empty body (HTTP 204) for a well-formed
         request that matches no data -- not a zero-member zip archive.
@@ -443,13 +480,13 @@ class TestFetch:
 
         with pytest.raises(ValueError, match="No waveform data returned"):
             SAC.fetch(
-                station=mini_station,
+                channel=mini_channel,
                 starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
                 endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
             )
 
     def test_no_members_raises(
-        self, monkeypatch: pytest.MonkeyPatch, mini_station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, mini_channel: MiniChannel
     ) -> None:
         monkeypatch.setattr(
             "pysmo.tools.web.http_get", lambda *args, **kwargs: _zip_of({})
@@ -457,13 +494,13 @@ class TestFetch:
 
         with pytest.raises(ValueError, match="contains no SAC segments"):
             SAC.fetch(
-                station=mini_station,
+                channel=mini_channel,
                 starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
                 endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
             )
 
     def test_non_zip_response_raises(
-        self, monkeypatch: pytest.MonkeyPatch, mini_station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, mini_channel: MiniChannel
     ) -> None:
         monkeypatch.setattr(
             "pysmo.tools.web.http_get", lambda *args, **kwargs: b"not a zip archive"
@@ -471,13 +508,13 @@ class TestFetch:
 
         with pytest.raises(ValueError, match="Not a valid zip archive"):
             SAC.fetch(
-                station=mini_station,
+                channel=mini_channel,
                 starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
                 endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
             )
 
     def test_corrupt_member_raises(
-        self, monkeypatch: pytest.MonkeyPatch, mini_station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, mini_channel: MiniChannel
     ) -> None:
         monkeypatch.setattr(
             "pysmo.tools.web.http_get",
@@ -486,7 +523,7 @@ class TestFetch:
 
         with pytest.raises(ValueError, match="Could not parse segment"):
             SAC.fetch(
-                station=mini_station,
+                channel=mini_channel,
                 starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
                 endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
             )
@@ -495,7 +532,7 @@ class TestFetch:
         self,
         monkeypatch: pytest.MonkeyPatch,
         assets: dict[str, Path],
-        mini_station: MiniStation,
+        mini_channel: MiniChannel,
     ) -> None:
         sac_bytes = assets["orgfile"].read_bytes()
         monkeypatch.setattr(
@@ -507,7 +544,7 @@ class TestFetch:
 
         with pytest.raises(ValueError, match="2 segments"):
             SAC.fetch(
-                station=mini_station,
+                channel=mini_channel,
                 starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
                 endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
             )
@@ -515,7 +552,7 @@ class TestFetch:
 
 class TestFromZip:
     def test_from_zip_single_segment(
-        self, assets: dict[str, Path], mini_station: MiniStation
+        self, assets: dict[str, Path], mini_channel: MiniChannel
     ) -> None:
         sac_bytes = assets["orgfile"].read_bytes()
         archive = _zip_of({"IU.ANMO.00.BHZ.SAC": sac_bytes})
@@ -523,8 +560,7 @@ class TestFromZip:
         sac = SAC.from_zip(archive)
 
         assert isinstance(sac, SAC)
-        assert sac.station.network == mini_station.network
-        assert sac.station.name == mini_station.name
+        assert channel_key(sac.channel) == channel_key(mini_channel)
 
     def test_from_zip_no_segments_raises(self) -> None:
         with pytest.raises(ValueError, match="contains no SAC segments"):

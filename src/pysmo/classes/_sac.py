@@ -11,7 +11,7 @@ import numpy.typing as npt
 import pandas as pd
 from attrs import define, field, setters
 
-from pysmo import Station
+from pysmo import ChannelCode, channel_key
 from pysmo._types.seismogram import SeismogramEndtimeMixin
 from pysmo.exceptions import MissingValueError
 from pysmo.lib.converters import to_azimuth, to_utc_timestamp
@@ -26,9 +26,11 @@ from pysmo.typing import PositiveTimedelta, UtcTimestamp
 
 __all__ = [
     "SAC",
+    "SacChannel",
     "SacEvent",
     "SacOrientation",
     "SacSeismogram",
+    "SacSensor",
     "SacStation",
     "SacTimestamps",
 ]
@@ -207,7 +209,54 @@ class SacSeismogram(_SacNested, SeismogramEndtimeMixin):
 
 
 @define(kw_only=True)
-class SacStation(_SacNested):
+class _SacStationLocation(_SacNested):
+    """Base class for the SAC views that read the location headers."""
+
+    @property
+    def latitude(self) -> float:
+        """Latitude, read from `stla`.
+
+        Raises:
+            MissingValueError: If `stla` is not set.
+        """
+
+        if self._parent.stla is None:
+            raise MissingValueError("SAC object latitude 'stla' is None.")
+        return self._parent.stla
+
+    @latitude.setter
+    def latitude(self, value: float) -> None:
+        setattr(self._parent, "stla", value)
+
+    @property
+    def longitude(self) -> float:
+        """Longitude, read from `stlo`.
+
+        Raises:
+            MissingValueError: If `stlo` is not set.
+        """
+
+        if self._parent.stlo is None:
+            raise MissingValueError("SAC object longitude 'stlo' is None.")
+        return self._parent.stlo
+
+    @longitude.setter
+    def longitude(self, value: float) -> None:
+        setattr(self._parent, "stlo", value)
+
+    @property
+    def elevation(self) -> float | None:
+        """Elevation in metres, read from `stel`."""
+
+        return self._parent.stel
+
+    @elevation.setter
+    def elevation(self, value: float | None) -> None:
+        setattr(self._parent, "stel", value)
+
+
+@define(kw_only=True)
+class SacStation(_SacStationLocation):
     """Expose a SAC file's headers as a pysmo `Station`.
 
     Maps the relevant SAC headers to the [`Station`][pysmo.Station]
@@ -233,24 +282,8 @@ class SacStation(_SacNested):
     """
 
     @property
-    def name(self) -> str:
-        """Station name or code.
-
-        Raises:
-            MissingValueError: If `kstnm` is not set.
-        """
-
-        if self._parent.kstnm is None:
-            raise MissingValueError("SAC object station name 'kstnm' is None.")
-        return self._parent.kstnm
-
-    @name.setter
-    def name(self, value: str) -> None:
-        setattr(self._parent, "kstnm", value)
-
-    @property
     def network(self) -> str:
-        """Network name or code.
+        """Network code.
 
         Raises:
             MissingValueError: If `knetwk` is not set.
@@ -266,12 +299,54 @@ class SacStation(_SacNested):
         setattr(self._parent, "knetwk", value)
 
     @property
+    def name(self) -> str:
+        """Station name.
+
+        Raises:
+            MissingValueError: If `kstnm` is not set.
+        """
+
+        if self._parent.kstnm is None:
+            raise MissingValueError("SAC object station name 'kstnm' is None.")
+        return self._parent.kstnm
+
+    @name.setter
+    def name(self, value: str) -> None:
+        setattr(self._parent, "kstnm", value)
+
+
+@define(kw_only=True)
+class SacSensor(_SacStationLocation):
+    """Expose a SAC file's headers as a pysmo `Sensor`.
+
+    Maps the relevant SAC headers to the [`Sensor`][pysmo.Sensor]
+    attributes. An instance is created for each new
+    [`SAC`][pysmo.classes.SAC] instance.
+
+    A SAC file holds one location and elevation, so a `SacSensor` reads and
+    writes the same headers as its [`SacStation`][pysmo.classes.SacStation].
+
+    Examples:
+        ```python
+        >>> from pysmo.classes import SAC
+        >>> sac = SAC.from_file("example.sac")
+        >>> sac.sensor.station is sac.station
+        True
+        >>> sac.sensor.latitude == sac.station.latitude
+        True
+        >>>
+        ```
+    """
+
+    station: SacStation = field(on_setattr=setters.frozen)
+    """Station the sensor belongs to."""
+
+    @property
     def location(self) -> str:
         """Location code.
 
-        Unlike the other station identifiers, a missing location code
-        (`khole` not set) is common in real-world SAC files and is not
-        treated as an error - it is returned as an empty string.
+        A missing location code (`khole` not set) is common in SAC files and
+        is returned as an empty string.
         """
 
         return self._parent.khole or ""
@@ -279,6 +354,41 @@ class SacStation(_SacNested):
     @location.setter
     def location(self, value: str) -> None:
         setattr(self._parent, "khole", value)
+
+    @property
+    def depth(self) -> float | None:
+        """Depth below the local ground surface in metres, positive downwards."""
+
+        return self._parent.stdp
+
+    @depth.setter
+    def depth(self, value: float | None) -> None:
+        setattr(self._parent, "stdp", value)
+
+
+@define(kw_only=True)
+class SacChannel(_SacNested):
+    """Expose a SAC file's headers as a pysmo `Channel`.
+
+    Maps the relevant SAC headers to the [`Channel`][pysmo.Channel]
+    attributes. An instance is created for each new
+    [`SAC`][pysmo.classes.SAC] instance.
+
+    Examples:
+        ```python
+        >>> from pysmo import channel_key
+        >>> from pysmo.classes import SAC
+        >>> sac = SAC.from_file("example.sac")
+        >>> sac.channel.sensor is sac.sensor
+        True
+        >>> channel_key(sac.channel)
+        ('IU', 'ANMO', '00', 'BHZ')
+        >>>
+        ```
+    """
+
+    sensor: SacSensor = field(on_setattr=setters.frozen)
+    """Sensor the channel belongs to."""
 
     @property
     def channel(self) -> str:
@@ -295,48 +405,6 @@ class SacStation(_SacNested):
     @channel.setter
     def channel(self, value: str) -> None:
         setattr(self._parent, "kcmpnm", value)
-
-    @property
-    def latitude(self) -> float:
-        """Station latitude.
-
-        Raises:
-            MissingValueError: If `stla` is not set.
-        """
-
-        if self._parent.stla is None:
-            raise MissingValueError("SAC object station latitude 'stla' is None.")
-        return self._parent.stla
-
-    @latitude.setter
-    def latitude(self, value: float) -> None:
-        setattr(self._parent, "stla", value)
-
-    @property
-    def longitude(self) -> float:
-        """Station longitude.
-
-        Raises:
-            MissingValueError: If `stlo` is not set.
-        """
-
-        if self._parent.stlo is None:
-            raise MissingValueError("SAC object station longitude 'stlo' is None.")
-        return self._parent.stlo
-
-    @longitude.setter
-    def longitude(self, value: float) -> None:
-        setattr(self._parent, "stlo", value)
-
-    @property
-    def elevation(self) -> float | None:
-        """Station elevation in metres."""
-
-        return self._parent.stel
-
-    @elevation.setter
-    def elevation(self, value: float | None) -> None:
-        setattr(self._parent, "stel", value)
 
 
 @define(kw_only=True)
@@ -756,6 +824,8 @@ class SAC:
         [`SAC`][pysmo.classes.SAC] only exposes a small, curated surface
         directly (file I/O, and the pysmo-typed
         [`station`][pysmo.classes.SAC.station],
+        [`sensor`][pysmo.classes.SAC.sensor],
+        [`channel`][pysmo.classes.SAC.channel],
         [`event`][pysmo.classes.SAC.event],
         [`orientation`][pysmo.classes.SAC.orientation],
         [`seismogram`][pysmo.classes.SAC.seismogram], and
@@ -777,11 +847,13 @@ class SAC:
 
     Fixed for the lifetime of the instance:
     [`seismogram`][pysmo.classes.SAC.seismogram],
-    [`station`][pysmo.classes.SAC.station], [`event`][pysmo.classes.SAC.event],
+    [`station`][pysmo.classes.SAC.station],
+    [`sensor`][pysmo.classes.SAC.sensor],
+    [`channel`][pysmo.classes.SAC.channel], [`event`][pysmo.classes.SAC.event],
     [`orientation`][pysmo.classes.SAC.orientation], and
-    [`timestamps`][pysmo.classes.SAC.timestamps] are bound to this object
-    at construction time, so reassigning it would silently orphan them. To
-    load different data into an existing instance, use
+    [`timestamps`][pysmo.classes.SAC.timestamps] are bound to this object at
+    construction time, so reassigning it would silently orphan them. To load
+    different data into an existing instance, use
     [`read`][pysmo.classes.SAC.read]/[`read_bytes`][pysmo.classes.SAC.read_bytes],
     which update this same object in place; otherwise construct a new
     [`SAC`][pysmo.classes.SAC] instance.
@@ -792,6 +864,12 @@ class SAC:
 
     station: SacStation = field(init=False)
     """This SAC object exposed as a [`Station`][pysmo.Station]."""
+
+    sensor: SacSensor = field(init=False)
+    """This SAC object exposed as a [`Sensor`][pysmo.Sensor]."""
+
+    channel: SacChannel = field(init=False)
+    """This SAC object exposed as a [`Channel`][pysmo.Channel]."""
 
     event: SacEvent = field(init=False)
     """This SAC object exposed as an [`Event`][pysmo.Event]."""
@@ -806,6 +884,8 @@ class SAC:
     def __attrs_post_init__(self) -> None:
         self.seismogram = SacSeismogram(parent=self.native)
         self.station = SacStation(parent=self.native)
+        self.sensor = SacSensor(parent=self.native, station=self.station)
+        self.channel = SacChannel(parent=self.native, sensor=self.sensor)
         self.event = SacEvent(parent=self.native)
         self.orientation = SacOrientation(parent=self.native)
         self.timestamps = SacTimestamps(parent=self.native)
@@ -922,8 +1002,7 @@ class SAC:
             raise ValueError("Zip archive contains no SAC segments.")
 
         segment_lines = "\n".join(
-            f"  {segment.station.network}.{segment.station.name}."
-            + f"{segment.station.location}.{segment.station.channel}  "
+            f"  {'.'.join(channel_key(segment.channel))}  "
             + f"{segment.seismogram.begin_time} -- {segment.seismogram.end_time}"
             for segment in segments
         )
@@ -936,7 +1015,7 @@ class SAC:
 
     @classmethod
     def fetch(
-        cls, *, station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+        cls, *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
     ) -> Self:
         """Fetch and parse a SAC seismogram from EarthScope's FDSN dataselect service.
 
@@ -953,9 +1032,7 @@ class SAC:
         [`all_from_zip`][pysmo.classes.SAC.all_from_zip] directly instead.
 
         Args:
-            station: Any object satisfying the [`Station`][pysmo.Station]
-                protocol. Provides the network, station code, location, and
-                channel for the request.
+            channel: Codes of the channel to request.
             starttime: Start of the requested time window (UTC).
             endtime: End of the requested time window (UTC).
 
@@ -976,14 +1053,13 @@ class SAC:
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
             >>> import pandas as pd
-            >>> from pysmo import MiniStation
+            >>> from pysmo import MiniChannelCode
             >>> from pysmo.classes import SAC
-            >>> station = MiniStation(
-            ...     name="ANMO", network="IU", location="00", channel="LHZ",
-            ...     latitude=34.945981, longitude=-106.457133,
+            >>> channel = MiniChannelCode.from_codes(
+            ...     network="IU", name="ANMO", location="00", channel="LHZ"
             ... )
             >>> sac = SAC.fetch(
-            ...     station=station,
+            ...     channel=channel,
             ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
             ...     endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
             ... )
@@ -993,7 +1069,7 @@ class SAC:
         """
         starttime = to_utc_timestamp(starttime)
         endtime = to_utc_timestamp(endtime)
-        archive = fetch_sac(station=station, starttime=starttime, endtime=endtime)
+        archive = fetch_sac(channel=channel, starttime=starttime, endtime=endtime)
 
         # dataselect returns an empty (zero-length) body, not a
         # zero-member zip archive, when a request is well-formed but
@@ -1002,8 +1078,8 @@ class SAC:
         if not archive:
             raise ValueError(
                 "No waveform data returned for "
-                + f"{station.network}.{station.name}.{station.location}."
-                + f"{station.channel} between {starttime} and {endtime}."
+                + f"{'.'.join(channel_key(channel))} between {starttime} and "
+                + f"{endtime}."
             )
         return cls.from_zip(archive)
 

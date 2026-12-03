@@ -98,18 +98,18 @@ def travel_times(
 
         ```python
         >>> import pandas as pd
-        >>> from pysmo import MiniEvent, MiniStation
+        >>> from pysmo import MiniChannel, MiniEvent
         >>> from pysmo.classes import GeoCsvSeismogram
         >>> from pysmo.tools.azdist import haversine
-        >>> station = MiniStation(
-        ...     name="ANMO", network="IU", location="00", channel="LHZ",
+        >>> channel = MiniChannel.from_codes(
+        ...     network="IU", name="ANMO", location="00", channel="LHZ",
         ...     latitude=34.945981, longitude=-106.457133,
         ... )
         >>> event = MiniEvent(
         ...     latitude=-36.122, longitude=-72.898, depth=22900.0,
         ...     time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
         ... )
-        >>> dist = haversine(event, station)
+        >>> dist = haversine(event, channel.sensor)
         >>> arrivals = travel_times(depth=event.depth, distance=dist, phases=["P"])
         >>> predicted_p = event.time + arrivals["P"]
         >>>
@@ -118,7 +118,7 @@ def travel_times(
         <!-- skip: start if(not run_real_web_requests) -->
         ```python
         >>> seismogram = GeoCsvSeismogram.fetch(
-        ...     station=station,
+        ...     channel=channel,
         ...     starttime=predicted_p - pd.Timedelta(minutes=2),
         ...     endtime=predicted_p + pd.Timedelta(minutes=8),
         ... )

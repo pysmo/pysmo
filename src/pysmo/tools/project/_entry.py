@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 from attrs import converters, define, field, setters
 
-from pysmo import Event, Station
+from pysmo import Channel, Event
 from pysmo.lib.converters import to_utc_timestamp
 
 from ._identity import entry_identity_components, identity_digest
@@ -17,10 +17,10 @@ __all__ = ["ProjectEntry", "build_entries"]
 
 
 @define(kw_only=True)
-class ProjectEntry[TStation: Station, TEvent: Event = Event]:
-    """One station/event selection within a `PysmoProject`.
+class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
+    """One channel/event selection within a `PysmoProject`.
 
-    Pairs a station with either an event (for a phase-arrival-relative
+    Pairs a channel with either an event (for a phase-arrival-relative
     window, resolved at fetch time) or an explicit absolute time window, or
     both; an explicit window always takes precedence over one derived from
     `event`. See
@@ -31,19 +31,23 @@ class ProjectEntry[TStation: Station, TEvent: Event = Event]:
     required; a lone `starttime` or `endtime`, or a `starttime` at or after
     `endtime`, raises `ValueError` at construction.
 
-    Generic over the station and event types it was built with, so a
+    Generic over the channel and event types it was built with, so a
     [`PysmoProject`][pysmo.tools.project.PysmoProject] built from a list of
     entries keeps those concrete types (e.g. `project.events` comes back as
     `list[QuakeML]`, not `list[Event]`). An event-less entry leaves `TEvent`
     at its default, [`Event`][pysmo.Event]. A list mixing event-bearing and
     event-less entries has no single inferred element type, so annotate it
-    (`list[ProjectEntry[MyStation, MyEvent]]`) or reach for
+    (`list[ProjectEntry[MyChannel, MyEvent]]`) or reach for
     [`build_entries`][pysmo.tools.project.build_entries], which produces a
     homogeneous list.
     """
 
-    station: TStation
-    """Station to fetch waveform data for."""
+    channel: TChannel
+    """Channel to fetch waveform data for.
+
+    The project identifies it by its [`channel_key`][pysmo.channel_key], so
+    two objects with the same codes are the same channel to the project.
+    """
 
     event: TEvent | None = None
     """Event for deriving a phase-arrival-relative window (if no explicit times)."""
@@ -72,8 +76,8 @@ class ProjectEntry[TStation: Station, TEvent: Event = Event]:
         init=False, default=None, eq=False, repr=False
     )
     """Memoised (`identity_components`, `identity`) pair, reused only while the
-    components still compare equal — so mutating a nested `station`/`event`
-    field invalidates it too, not just reassigning the top-level field."""
+    components still compare equal. Mutating a nested `channel` or `event`
+    therefore invalidates it, as does reassigning the top-level field."""
 
     checksum: str | None = field(default=None)
     """Checksum of the fetched seismogram, set on first fetch; `None` until then.
@@ -102,11 +106,11 @@ class ProjectEntry[TStation: Station, TEvent: Event = Event]:
 
         Examples:
             >>> import pandas as pd
-            >>> from pysmo import MiniEvent, MiniStation
+            >>> from pysmo import MiniChannel, MiniEvent
             >>> from pysmo.tools.project import ProjectEntry
-            >>> station = MiniStation(
-            ...     name="ANMO",
+            >>> channel = MiniChannel.from_codes(
             ...     network="IU",
+            ...     name="ANMO",
             ...     location="00",
             ...     channel="BHZ",
             ...     latitude=34.9459,
@@ -118,11 +122,11 @@ class ProjectEntry[TStation: Station, TEvent: Event = Event]:
             ...     depth=22900.0,
             ...     time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
             ... )
-            >>> entry = ProjectEntry(station=station, event=event)
+            >>> entry = ProjectEntry(channel=channel, event=event)
             >>> components = entry.identity_components
             >>> components["schema"]
-            'v1'
-            >>> components["station"]["name"]
+            'v2'
+            >>> components["channel"]["name"]
             'ANMO'
         """
         return entry_identity_components(self)
@@ -131,18 +135,18 @@ class ProjectEntry[TStation: Station, TEvent: Event = Event]:
     def identity(self) -> str:
         """Stable identity string for this entry, computed without fetching.
 
-        Derived from the natural key: `'v1:'` and a sha256 hexdigest. Persisting
+        Derived from the natural key: `'v2:'` and a sha256 hexdigest. Persisting
         it and passing it to
         [`PysmoProject.get`][pysmo.tools.project.PysmoProject.get] retrieves
         the entry's seismogram later.
 
         Examples:
             >>> import pandas as pd
-            >>> from pysmo import MiniEvent, MiniStation
+            >>> from pysmo import MiniChannel, MiniEvent
             >>> from pysmo.tools.project import ProjectEntry
-            >>> station = MiniStation(
-            ...     name="ANMO",
+            >>> channel = MiniChannel.from_codes(
             ...     network="IU",
+            ...     name="ANMO",
             ...     location="00",
             ...     channel="BHZ",
             ...     latitude=34.9459,
@@ -154,8 +158,8 @@ class ProjectEntry[TStation: Station, TEvent: Event = Event]:
             ...     depth=22900.0,
             ...     time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
             ... )
-            >>> entry = ProjectEntry(station=station, event=event)
-            >>> entry.identity.startswith("v1:")
+            >>> entry = ProjectEntry(channel=channel, event=event)
+            >>> entry.identity.startswith("v2:")
             True
             >>> len(entry.identity)
             67
@@ -186,35 +190,37 @@ class ProjectEntry[TStation: Station, TEvent: Event = Event]:
             )
 
 
-def build_entries[TStation: Station, TEvent: Event](
-    stations: Iterable[TStation],
+def build_entries[TChannel: Channel, TEvent: Event](
+    channels: Iterable[TChannel],
     events: Iterable[TEvent],
-    predicate: Callable[[TStation, TEvent], bool] | None = None,
-) -> list[ProjectEntry[TStation, TEvent]]:
-    """Build project entries from a filtered cross product of stations and events.
+    predicate: Callable[[TChannel, TEvent], bool] | None = None,
+) -> list[ProjectEntry[TChannel, TEvent]]:
+    """Build project entries from a filtered cross product of channels and events.
 
-    One [`ProjectEntry`][pysmo.tools.project.ProjectEntry] per (station,
+    One [`ProjectEntry`][pysmo.tools.project.ProjectEntry] per (channel,
     event) pair for which `predicate` returns `True`, or every pair if
-    `predicate` is `None`. `stations` and `events` are expected to be
+    `predicate` is `None`. `channels` and `events` are expected to be
     already narrowed to the working set; this function pairs, it does not
     narrow or transform.
 
     Args:
-        stations: The stations to pair, already narrowed.
+        channels: The channels to pair, already narrowed.
         events: The events to pair, already narrowed.
-        predicate: Optional `(station, event) -> bool` deciding which pairs
+        predicate: Optional `(channel, event) -> bool` deciding which pairs
             become entries. Called eagerly and not stored, so a lambda or
             closure is fine. The dominant use is a distance cutoff, e.g.
-            `lambda s, e: haversine(e, s) <= 95.0`.
+            `lambda c, e: haversine(e, c.sensor.station) <= 95.0`, which
+            measures to the station, as
+            [`PhaseWindow`][pysmo.tools.project.PhaseWindow] does.
 
     Returns:
-        One `ProjectEntry` per surviving pair, stations-outer / events-inner.
+        One `ProjectEntry` per surviving pair, channels-outer / events-inner.
     """
-    stations = list(stations)
+    channels = list(channels)
     events = list(events)
     return [
-        ProjectEntry(station=station, event=event)
-        for station in stations
+        ProjectEntry(channel=channel, event=event)
+        for channel in channels
         for event in events
-        if predicate is None or predicate(station, event)
+        if predicate is None or predicate(channel, event)
     ]

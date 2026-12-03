@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import attrs
 import pandas as pd
 
-from pysmo import Event, Station
+from pysmo import ChannelCode, Event, channel_key
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
         """The `ProjectEntry` attributes `entry_identity` reads."""
 
         @property
-        def station(self) -> Station: ...
+        def channel(self) -> ChannelCode: ...
         @property
         def event(self) -> Event | None: ...
         @property
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
         def seismogram_transform(self) -> Any: ...
 
 
-_IDENTITY_SCHEMA = "v1"
+_IDENTITY_SCHEMA = "v2"
 _LATLON_DP = 4  # ~11 m at the equator
 _DEPTH_QUANTUM_M = 100.0  # nearest 0.1 km
 
@@ -47,7 +47,7 @@ class UnknownEntryIdentity(KeyError):
 
     Subclasses `KeyError`, which
     [`PysmoProject.seismogram`][pysmo.tools.project.PysmoProject.seismogram]
-    also raises for an unknown station/event pair, so one `except KeyError`
+    also raises for an unknown channel/event pair, so one `except KeyError`
     (or `except LookupError`) catches both lookups.
     """
 
@@ -64,14 +64,10 @@ def _no_negative_zero(x: float) -> float:
     return x or 0.0
 
 
-def _normalise_station(station: Station) -> dict[str, str]:
-    """Station code fields, stripped; a blank or padded `location` becomes `''`."""
-    return {
-        "network": str(station.network).strip(),
-        "name": str(station.name).strip(),
-        "location": str(station.location).strip(),
-        "channel": str(station.channel).strip(),
-    }
+def _normalise_channel(channel: ChannelCode) -> dict[str, str]:
+    """Channel codes, normalised by `channel_key`."""
+    network, name, location, code = channel_key(channel)
+    return {"network": network, "name": name, "location": location, "channel": code}
 
 
 def _normalise_event(event: Event | None) -> dict[str, Any] | None:
@@ -148,19 +144,19 @@ def _prepare_json_value(val: Any) -> Any:
 def entry_identity_components(entry: _IdentityEntry) -> dict[str, Any]:
     """The normalised natural key of an entry as a nested dict, before hashing.
 
-    Top-level keys are `schema`, `station`, `event`, and `window`; `event` and
+    Top-level keys are `schema`, `channel`, `event`, and `window`. `event` and
     `window` are `None` when absent.
     """
     return {
         "schema": _IDENTITY_SCHEMA,
-        "station": _normalise_station(entry.station),
+        "channel": _normalise_channel(entry.channel),
         "event": _normalise_event(entry.event),
         "window": _normalise_window(entry),
     }
 
 
 def identity_digest(components: dict[str, Any]) -> str:
-    """Hash a pre-built identity-components dict to a `'v1:'`-prefixed digest."""
+    """Hash a pre-built identity-components dict to a `'v2:'`-prefixed digest."""
     digest = hashlib.sha256(_canonical(components).encode("utf-8")).hexdigest()
     return f"{_IDENTITY_SCHEMA}:{digest}"
 
@@ -168,7 +164,7 @@ def identity_digest(components: dict[str, Any]) -> str:
 def entry_identity(entry: _IdentityEntry) -> str:
     """The entry's stable identity, computed from its natural key without I/O.
 
-    The string is `'v1:'` followed by a sha256 hexdigest.
+    The string is `'v2:'` followed by a sha256 hexdigest.
     """
     return identity_digest(entry_identity_components(entry))
 

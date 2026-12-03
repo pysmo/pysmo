@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import pandas as pd
 import pytest
 
-from pysmo import MiniStation
+from pysmo import MiniChannel
 from pysmo.classes import QuakeML, SacPZ, StationXML
 from pysmo.tools.web import (
     fetch_quakeml,
@@ -39,8 +39,8 @@ SAC_ZIP_BYTES = b"not a real zip archive -- fetch_sac() does no interpretation"
 
 
 @pytest.fixture()
-def station() -> MiniStation:
-    return MiniStation(
+def channel() -> MiniChannel:
+    return MiniChannel.from_codes(
         name="ANMO",
         network="IU",
         location="00",
@@ -67,12 +67,12 @@ class FakeHttpGet:
 
 class TestFetchStationxml:
     def test_returns_raw_bytes(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         fake = FakeHttpGet({"station": STATIONXML_SINGLE_EPOCH})
         monkeypatch.setattr("pysmo.tools.web.http_get", fake)
 
-        xml = fetch_stationxml(station=station)
+        xml = fetch_stationxml(channel=channel)
 
         assert xml == STATIONXML_SINGLE_EPOCH
         (url, fields) = fake.calls[0]
@@ -84,12 +84,12 @@ class TestFetchStationxml:
         assert fields["nodata"] == "404"
 
     def test_round_trip_with_stationxml_from_bytes(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         fake = FakeHttpGet({"station": STATIONXML_SINGLE_EPOCH})
         monkeypatch.setattr("pysmo.tools.web.http_get", fake)
 
-        xml = fetch_stationxml(station=station)
+        xml = fetch_stationxml(channel=channel)
         epoch = StationXML.from_bytes(xml, time=pd.Timestamp("2016-01-01T00:00:00Z"))
         response = epoch.response
 
@@ -99,12 +99,12 @@ class TestFetchStationxml:
 
 class TestFetchSacpz:
     def test_returns_raw_text(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         fake = FakeHttpGet({"station": SACPZ_SINGLE.encode("ascii")})
         monkeypatch.setattr("pysmo.tools.web.http_get", fake)
 
-        text = fetch_sacpz(station=station)
+        text = fetch_sacpz(channel=channel)
 
         assert text == SACPZ_SINGLE
         (url, fields) = fake.calls[0]
@@ -118,35 +118,35 @@ class TestFetchSacpz:
         assert fields["nodata"] == "404"
 
     def test_round_trip_with_sacpz_from_text(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         fake = FakeHttpGet({"station": SACPZ_SINGLE.encode("ascii")})
         monkeypatch.setattr("pysmo.tools.web.http_get", fake)
 
-        text = fetch_sacpz(station=station)
+        text = fetch_sacpz(channel=channel)
         response = SacPZ.from_text(text)
 
         assert response.network == "IU"
         assert response.station == "ANMO"
 
     def test_bulk_fixture_round_trip_with_all_from_text(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         fake = FakeHttpGet({"station": SACPZ_BULK.encode("ascii")})
         monkeypatch.setattr("pysmo.tools.web.http_get", fake)
 
-        text = fetch_sacpz(station=station)
+        text = fetch_sacpz(channel=channel)
         responses = SacPZ.all_from_text(text)
 
         assert len(responses) == 9
 
     def test_sub_second_time_passed_through(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         fake = FakeHttpGet({"station": SACPZ_SINGLE.encode("ascii")})
         monkeypatch.setattr("pysmo.tools.web.http_get", fake)
 
-        fetch_sacpz(station=station, time=pd.Timestamp("2010-02-27T06:37:51.0936Z"))
+        fetch_sacpz(channel=channel, time=pd.Timestamp("2010-02-27T06:37:51.0936Z"))
 
         (_, fields) = fake.calls[0]
         assert fields["time"] == "2010-02-27T06:37:51.093600+00:00"
@@ -154,13 +154,13 @@ class TestFetchSacpz:
 
 class TestFetchSac:
     def test_returns_raw_bytes(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         fake = FakeHttpGet({"dataselect": SAC_ZIP_BYTES})
         monkeypatch.setattr("pysmo.tools.web.http_get", fake)
 
         data = fetch_sac(
-            station=station,
+            channel=channel,
             starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
             endtime=pd.Timestamp("2010-02-27T06:54:00Z"),
         )

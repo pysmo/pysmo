@@ -6,7 +6,7 @@ from typing import Any, cast
 
 from attrs import define, field, validators
 
-from pysmo import Event, Seismogram, Station
+from pysmo import Channel, Event, Seismogram
 from pysmo._utils import attrs_getstate, attrs_setstate
 from pysmo.functions import (
     seismogram_checksum,
@@ -30,7 +30,7 @@ JSON-document cache cannot be opened on each other's files."""
 
 
 @define(kw_only=True)
-class TransformCache[TStation: Station, TEvent: Event, TSeismogram]:
+class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
     """Caches a `seismogram_transform`'s output, and its secondary fetches, on disk.
 
     A [`SeismogramTransform`][pysmo.tools.project.SeismogramTransform] for
@@ -69,7 +69,7 @@ class TransformCache[TStation: Station, TEvent: Event, TSeismogram]:
         >>> import pandas as pd
         >>> from pathlib import Path
         >>> import tempfile
-        >>> from pysmo import MiniEvent, MiniSeismogram, MiniStation, Seismogram
+        >>> from pysmo import MiniChannel, MiniEvent, MiniSeismogram, Seismogram
         >>> from pysmo.functions import clone_to_mini
         >>> from pysmo.tools.project import FetchContext, ProjectEntry
         >>> from pysmo.tools.project import TransformCache
@@ -79,15 +79,15 @@ class TransformCache[TStation: Station, TEvent: Event, TSeismogram]:
         ...     calls.append(1)
         ...     return clone_to_mini(MiniSeismogram, seismogram)
         ...
-        >>> station = MiniStation(
-        ...     name="ANMO", network="IU", location="00", channel="BHZ",
+        >>> channel = MiniChannel.from_codes(
+        ...     network="IU", name="ANMO", location="00", channel="BHZ",
         ...     latitude=34.9, longitude=-106.5,
         ... )
         >>> event = MiniEvent(
         ...     latitude=-36.1, longitude=-72.9, depth=22900.0,
         ...     time=pd.Timestamp("2010-02-27T06:34:11Z"),
         ... )
-        >>> entry = ProjectEntry(station=station, event=event)
+        >>> entry = ProjectEntry(channel=channel, event=event)
         >>> context = FetchContext(
         ...     entry=entry,
         ...     starttime=pd.Timestamp("2010-02-27T06:40:00Z"),
@@ -121,7 +121,7 @@ class TransformCache[TStation: Station, TEvent: Event, TSeismogram]:
     cache file does not change what a call returns.
     """
 
-    transform: SeismogramTransform[TStation, TEvent, TSeismogram]
+    transform: SeismogramTransform[TChannel, TEvent, TSeismogram]
     """The wrapped transform, run only on a cache miss.
 
     Must be picklable: a top-level function, or an attrs instance with only
@@ -189,7 +189,7 @@ class TransformCache[TStation: Station, TEvent: Event, TSeismogram]:
         self._cache.close()
 
     def __call__(
-        self, seismogram: Seismogram, context: FetchContext[TStation, TEvent]
+        self, seismogram: Seismogram, context: FetchContext[TChannel, TEvent]
     ) -> TSeismogram:
         """Return the transformed result for this fetch, from cache when possible.
 

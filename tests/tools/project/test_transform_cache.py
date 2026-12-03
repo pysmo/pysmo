@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pysmo import MiniSeismogram, MiniStation, Seismogram, Station
+from pysmo import ChannelCode, MiniChannel, MiniSeismogram, Seismogram
 from pysmo.classes import GeoCsvSeismogram
 from pysmo.functions import clone_to_mini, seismogram_to_json
 from pysmo.tools.iccs import MiniIccsSeismogram
@@ -86,10 +86,10 @@ def _reset_calls() -> None:
 
 
 @pytest.fixture()
-def station() -> MiniStation:
-    return MiniStation(
-        name="ANMO",
+def channel() -> MiniChannel:
+    return MiniChannel.from_codes(
         network="IU",
+        name="ANMO",
         location="00",
         channel="BHZ",
         latitude=34.9459,
@@ -107,9 +107,9 @@ def raw() -> MiniSeismogram:
 
 
 @pytest.fixture()
-def context(station: MiniStation) -> Ctx:
-    entry: ProjectEntry[MiniStation, Any] = ProjectEntry(
-        station=station,
+def context(channel: MiniChannel) -> Ctx:
+    entry: ProjectEntry[MiniChannel, Any] = ProjectEntry(
+        channel=channel,
         starttime=pd.Timestamp("2010-02-27T06:40:00Z"),
         endtime=pd.Timestamp("2010-02-27T06:50:00Z"),
     )
@@ -270,18 +270,20 @@ class TestRoundTrip:
 
 class TestPysmoProjectIntegration:
     def test_checksum_still_recorded_on_transform_cache_hit(
-        self, tmp_path: Path, station: MiniStation
+        self, tmp_path: Path, channel: MiniChannel
     ) -> None:
         fetch_calls: list[int] = []
 
-        def spy_fetch(s: Station, t0: pd.Timestamp, t1: pd.Timestamp) -> MiniSeismogram:
+        def spy_fetch(
+            c: ChannelCode, t0: pd.Timestamp, t1: pd.Timestamp
+        ) -> MiniSeismogram:
             fetch_calls.append(1)
             return MiniSeismogram(
                 begin_time=t0, delta=pd.Timedelta(seconds=1), data=[1.0, 2.0, 3.0]
             )
 
-        entry: ProjectEntry[MiniStation, Any] = ProjectEntry(
-            station=station,
+        entry: ProjectEntry[MiniChannel, Any] = ProjectEntry(
+            channel=channel,
             starttime=pd.Timestamp("2020-01-01T00:00:00Z"),
             endtime=pd.Timestamp("2020-01-01T00:10:00Z"),
         )

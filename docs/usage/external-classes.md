@@ -195,8 +195,8 @@ does exactly this.
 ### No
 
 Some data are simply not in the class. An ObsPy `Trace`, for example, carries no
-station coordinates, so no adapter can make it satisfy
-[`Station`][pysmo.Station]. An aliasing property or helper class can rename and
+station or sensor location, so no adapter can make it satisfy
+[`Channel`][pysmo.Channel]. An aliasing property or helper class can rename and
 convert what is there; it cannot invent what is missing. In that case the type
 is the wrong fit for that class, and the missing data have to come from
 somewhere else.
@@ -218,9 +218,9 @@ a `pandas.Timestamp` in UTC).
 `SAC` solves this with the composition variant above: it holds a
 [`SacIO`][pysmo.lib.io.SacIO] instance
 ([`SAC.native`][pysmo.classes.SAC.native]) rather than inheriting from it, and
-adds helper-class attributes
-([`station`][pysmo.classes.SAC.station]/[`event`][pysmo.classes.SAC.event]/
-[`seismogram`][pysmo.classes.SAC.seismogram]/
+adds helper-class attributes ([`station`][pysmo.classes.SAC.station]/
+[`sensor`][pysmo.classes.SAC.sensor]/[`channel`][pysmo.classes.SAC.channel]/
+[`event`][pysmo.classes.SAC.event]/[`seismogram`][pysmo.classes.SAC.seismogram]/
 [`timestamps`][pysmo.classes.SAC.timestamps]) that read from and write to it.
 Only a small, deliberately curated surface (file I/O) is forwarded onto `SAC`
 directly; seismogram data and sampling interval are reached via
@@ -304,8 +304,8 @@ call that takes a `Seismogram` works on `trace_seis` directly, including the
 ones that mutate in place, like `detrend` above. Note what this adapter does
 *not* attempt: `Trace.stats` has no latitude/longitude (that lives in ObsPy's
 separate `Inventory` hierarchy, not on `Trace` itself), so `TraceSeismogram`
-only ever satisfies `Seismogram`, never [`Station`][pysmo.Station]. Supply
-station/event metadata separately, the same way
+only ever satisfies `Seismogram`, never [`Channel`][pysmo.Channel]. Supply
+channel/event metadata separately, the same way
 [`GeoCsvSeismogram.fetch()`][pysmo.classes.GeoCsvSeismogram.fetch] does.
 
 !!! tip "Method vs function"
@@ -331,30 +331,33 @@ station/event metadata separately, the same way
 The adapter patterns above are all about *conformance*: does this class speak a
 pysmo type? That is a question for the type checker, not for [`isinstance`][].
 One related task needs a different tool. At runtime, a collection holds a mix of
-objects and two shapes need different treatment. Some station objects might
-carry coordinates (satisfying [`Station`][pysmo.Station]) while others are
-NSLC-only (satisfying [`StationCode`][pysmo.StationCode] but not `Station`, as a
-seismogram read straight from miniSEED is), and the code needs to branch on
-which it has.
+objects and two shapes need different treatment. Some channel objects might
+carry the location of their sensor (satisfying [`Channel`][pysmo.Channel]) while
+others carry only codes (satisfying [`ChannelCode`][pysmo.ChannelCode] but not
+`Channel`, as a seismogram read straight from miniSEED does), and the code needs
+to branch on which it has.
 
 Write that branch as a [`TypeIs`][typing.TypeIs] guard. It narrows the type for
 the type checker in both branches, and names exactly what is being checked:
 
 ```python
 >>> from typing import TypeIs
->>> from pysmo import MiniStation, MiniStationCode, Station, StationCode
+>>> from pysmo import Channel, ChannelCode, MiniChannel, MiniChannelCode
 >>>
->>> def has_location(sta: StationCode) -> TypeIs[Station]:
-...     return hasattr(sta, "latitude") and hasattr(sta, "longitude")
+>>> def has_location(channel: ChannelCode) -> TypeIs[Channel]:
+...     sensor = channel.sensor
+...     return hasattr(sensor, "latitude") and hasattr(sensor, "longitude")
 ...
->>> stations: list[StationCode] = [
-...     MiniStation(
-...         name="ANMO", network="IU", location="00", channel="BHZ",
+>>> channels: list[ChannelCode] = [
+...     MiniChannel.from_codes(
+...         network="IU", name="ANMO", location="00", channel="BHZ",
 ...         latitude=34.95, longitude=-106.46,
 ...     ),
-...     MiniStationCode(name="COLA", network="IU", location="00", channel="BHZ"),
+...     MiniChannelCode.from_codes(
+...         network="IU", name="COLA", location="00", channel="BHZ"
+...     ),
 ... ]
->>> [sta.name for sta in stations if has_location(sta)]
+>>> [c.sensor.station.name for c in channels if has_location(c)]
 ['ANMO']
 >>>
 ```

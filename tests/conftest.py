@@ -12,9 +12,11 @@ from hypothesis import strategies as st
 from hypothesis.strategies import composite
 
 from pysmo import (
-    LocationWithDepth,
-    MiniLocationWithDepth,
+    Event,
+    MiniChannel,
+    MiniEvent,
     MiniSeismogram,
+    MiniSensor,
     MiniStation,
     Seismogram,
     Station,
@@ -124,10 +126,8 @@ def sac_station(sac_instance: SAC) -> SacStation:
 @pytest.fixture()
 def mini_station(sac_station: Station) -> MiniStation:
     return MiniStation(
-        name=sac_station.name,
         network=sac_station.network,
-        location=sac_station.location,
-        channel=sac_station.channel,
+        name=sac_station.name,
         latitude=sac_station.latitude,
         longitude=sac_station.longitude,
         elevation=sac_station.elevation,
@@ -140,24 +140,35 @@ def stations(sac_station: Station, mini_station: Station) -> tuple[Station, ...]
 
 
 @pytest.fixture()
+def mini_channel(sac_instance: SAC, mini_station: MiniStation) -> MiniChannel:
+    sensor = MiniSensor(
+        location=sac_instance.sensor.location,
+        station=mini_station,
+        latitude=sac_instance.sensor.latitude,
+        longitude=sac_instance.sensor.longitude,
+        elevation=sac_instance.sensor.elevation,
+    )
+    return MiniChannel(channel=sac_instance.channel.channel, sensor=sensor)
+
+
+@pytest.fixture()
 def sac_event(sac_instance: SAC) -> SacEvent:
     return sac_instance.event
 
 
 @pytest.fixture()
-def mini_hypocenter(sac_event: SacEvent) -> MiniLocationWithDepth:
-    return MiniLocationWithDepth(
+def mini_event(sac_event: SacEvent) -> MiniEvent:
+    return MiniEvent(
         latitude=sac_event.latitude,
         longitude=sac_event.longitude,
         depth=sac_event.depth,
+        time=sac_event.time,
     )
 
 
 @pytest.fixture()
-def hypocenters(
-    sac_event: LocationWithDepth, mini_hypocenter: LocationWithDepth
-) -> tuple[LocationWithDepth, ...]:
-    return sac_event, mini_hypocenter
+def hypocenters(sac_event: Event, mini_event: Event) -> tuple[Event, ...]:
+    return sac_event, mini_event
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

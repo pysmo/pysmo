@@ -1,10 +1,10 @@
-"""On-disk waveform caching: fetch a station and window once, replay it later.
+"""On-disk waveform caching: fetch a channel and window once, replay it later.
 
 [`FetchCache`][pysmo.tools.cache.FetchCache] is the main entry point. Built
 from a fetch function and a parser, it behaves as a callable
-`(station, starttime, endtime) -> Seismogram`. The first call for a given
-station and window downloads and stores the raw response; later calls for
-the same station and window read it back from the file, with no network
+`(channel, starttime, endtime) -> Seismogram`. The first call for a given
+channel and window downloads and stores the raw response. Later calls for
+the same channel and window read it back from the file, with no network
 access. Its call signature is
 [`SeismogramFetcher`][pysmo.tools.project.SeismogramFetcher], so it can also
 be a [`PysmoProject`][pysmo.tools.project.PysmoProject]'s `fetch_seismogram`.
@@ -30,7 +30,7 @@ Examples:
     <!-- skip: start if(not run_real_web_requests) -->
     ```python
     >>> import pandas as pd
-    >>> from pysmo import MiniStation, Seismogram
+    >>> from pysmo import MiniChannelCode, Seismogram
     >>> from pysmo.classes import SAC
     >>> from pysmo.tools.cache import FetchCache
     >>> from pysmo.tools.web import fetch_sac
@@ -38,9 +38,8 @@ Examples:
     >>> def parse_sac_seismogram_zip(raw: bytes) -> Seismogram:
     ...     return SAC.from_zip(raw).seismogram
     ...
-    >>> station = MiniStation(
-    ...     name="ANMO", network="IU", location="00", channel="LHZ",
-    ...     latitude=34.945981, longitude=-106.457133,
+    >>> channel = MiniChannelCode.from_codes(
+    ...     network="IU", name="ANMO", location="00", channel="LHZ"
     ... )
     >>> starttime = pd.Timestamp("2010-02-27T06:44:00Z")
     >>> endtime = pd.Timestamp("2010-02-27T06:54:00Z")
@@ -48,8 +47,8 @@ Examples:
     >>> cache = FetchCache(
     ...     path="waveform_cache.sqlite3", fetch_raw=fetch_sac, parse=parse_sac_seismogram_zip
     ... )
-    >>> seismogram = cache(station, starttime, endtime)  # miss: fetches and stores
-    >>> seismogram_again = cache(station, starttime, endtime)  # hit: no fetch
+    >>> seismogram = cache(channel, starttime, endtime)  # miss: fetches and stores
+    >>> seismogram_again = cache(channel, starttime, endtime)  # hit: no fetch
     >>> seismogram_again.data.shape == seismogram.data.shape
     True
     >>>
@@ -70,7 +69,7 @@ from typing import Any, Protocol
 import pandas as pd
 from attrs import define, field, validators
 
-from pysmo import Seismogram, Station
+from pysmo import ChannelCode, Seismogram, channel_key
 from pysmo._utils import attrs_getstate, attrs_setstate
 from pysmo.lib.converters import to_utc_timestamp
 from pysmo.typing import PositiveInt
@@ -139,7 +138,7 @@ def _decompress(blob: bytes) -> bytes:
 
 
 class RawFetcher(Protocol):
-    """A callable that returns the raw bytes for a station and time window.
+    """A callable that returns the raw bytes for a channel and time window.
 
     Called with keyword arguments only, matching pysmo's fetch functions
     ([`fetch_sac`][pysmo.tools.web.fetch_sac],
@@ -149,9 +148,9 @@ class RawFetcher(Protocol):
     """
 
     def __call__(
-        self, *, station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+        self, *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
     ) -> bytes:
-        """Fetch raw bytes for `station` over `starttime` to `endtime`."""
+        """Fetch raw bytes for `channel` over `starttime` to `endtime`."""
         ...
 
 
@@ -451,11 +450,11 @@ class BlobCache:
 
 @define(kw_only=True)
 class FetchCache:
-    """A waveform cache: fetch a station and window once, re-parse it from a file.
+    """A waveform cache: fetch a channel and window once, re-parse it from a file.
 
-    Call it as `(station, starttime, endtime) -> Seismogram`. On the first
-    call for a given station and window it runs `fetch_raw`, stores the raw
-    response, and returns `parse` of it; later calls for the same station and
+    Call it as `(channel, starttime, endtime) -> Seismogram`. On the first
+    call for a given channel and window it runs `fetch_raw`, stores the raw
+    response, and returns `parse` of it. Later calls for the same channel and
     window read the stored bytes and return `parse` of those, without
     fetching. `parse` therefore runs on every call, and the file holds the
     unparsed response, which any other tool can read. For a project that
@@ -480,7 +479,8 @@ class FetchCache:
     [`PysmoProject`][pysmo.tools.project.PysmoProject]'s `fetch_seismogram`.
     A database written by pysmo's earlier `SqliteArchiveFetcher` is read
     as-is: the constructor is the same, and existing `.sqlite3` files need no
-    migration.
+    migration. Rows that older versions stored under a location code of `"--"`
+    are found too, and stored again under the current key.
     """
 
     path: Path = field(converter=Path)
@@ -490,7 +490,7 @@ class FetchCache:
     """
 
     fetch_raw: RawFetcher
-    """Fetches the raw response for a station and time window."""
+    """Fetches the raw response for a channel and time window."""
 
     parse: RawParser
     """Parses a raw response into a `Seismogram`. Runs on every call."""
@@ -538,12 +538,12 @@ class FetchCache:
         self._cache.close()
 
     def __call__(
-        self, station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+        self, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
     ) -> Seismogram:
-        """Return the `Seismogram` for `station` and window, from cache when possible.
+        """Return the `Seismogram` for `channel` and window, from cache when possible.
 
         Args:
-            station: Station to fetch data for.
+            channel: Channel to fetch data for.
             starttime: Start of the requested window (UTC).
             endtime: End of the requested window (UTC).
 
@@ -551,28 +551,55 @@ class FetchCache:
             The parsed seismogram: from the file on a hit, freshly fetched
             and stored on a miss.
         """
-        key = _fetch_key(station, starttime, endtime)
+        key = _fetch_key(channel, starttime, endtime)
         cached = self._cache.peek(key)
         if cached is not None:
             return self.parse(cached)
-        raw = self.fetch_raw(station=station, starttime=starttime, endtime=endtime)
+        legacy_key = _legacy_fetch_key(channel, starttime, endtime)
+        if legacy_key is not None:
+            cached = self._cache.peek(legacy_key)
+            if cached is not None:
+                self._cache.put(key, cached)
+                return self.parse(cached)
+        raw = self.fetch_raw(channel=channel, starttime=starttime, endtime=endtime)
         seismogram = self.parse(raw)  # an unparseable response is not cached
         if raw:
             self._cache.put(key, raw)
         return seismogram
 
 
-def _fetch_key(station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp) -> str:
+def _fetch_key(
+    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+) -> str:
     # json.dumps escapes each field, so a value containing the delimiter
-    # can't collide with another station/window. Timestamps are normalised to
-    # UTC so two spellings of the same instant produce the same key; NSLC codes
-    # are stripped so SAC-style padding doesn't split one station into two rows.
+    # can't collide with another channel/window. Timestamps are normalised to
+    # UTC so two spellings of the same instant produce the same key.
     return json.dumps(
         [
-            str(station.network).strip(),
-            str(station.name).strip(),
-            str(station.location).strip(),
-            str(station.channel).strip(),
+            *channel_key(channel),
+            to_utc_timestamp(starttime).isoformat(),
+            to_utc_timestamp(endtime).isoformat(),
+        ]
+    )
+
+
+def _legacy_fetch_key(
+    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+) -> str | None:
+    """The key older versions used, where it differs from `_fetch_key`'s.
+
+    Older versions only stripped codes, so they kept a location code of `"--"`.
+    """
+    location = channel.sensor.location.strip()
+    if location != "--":
+        return None
+    network, name, _, code = channel_key(channel)
+    return json.dumps(
+        [
+            network,
+            name,
+            location,
+            code,
             to_utc_timestamp(starttime).isoformat(),
             to_utc_timestamp(endtime).isoformat(),
         ]

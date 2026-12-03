@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import threading
 import warnings
+from collections.abc import Iterable
 from typing import Any, ClassVar, Literal
 
 import pandas as pd
 from attrs import Attribute, define, field, setters, validators
 
-from pysmo import Event, MiniSeismogram, Seismogram, Station, __version__
+from pysmo import (
+    Channel,
+    ChannelCode,
+    Event,
+    MiniSeismogram,
+    Seismogram,
+    __version__,
+    channel_key,
+)
 from pysmo._utils import attrs_getstate, attrs_setstate
 from pysmo.classes import MSeed
 from pysmo.functions import clone_to_mini, seismogram_checksum
@@ -29,18 +38,26 @@ __all__ = ["FetchContext", "PysmoProject"]
 
 
 def _default_fetch_seismogram(
-    station: Station, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> Seismogram:
     """Default `fetch_seismogram` implementation for `PysmoProject`.
 
     Fetches and parses a waveform from the EarthScope FDSN dataselect
     service as miniSEED, via [`MSeed.fetch`][pysmo.classes.MSeed.fetch].
     """
-    return MSeed.fetch(station=station, starttime=starttime, endtime=endtime)
+    return MSeed.fetch(channel=channel, starttime=starttime, endtime=endtime)
 
 
-def _seismogram_to_mini_seismogram[TStation: Station, TEvent: Event](
-    seismogram: Seismogram, context: FetchContext[TStation, TEvent]
+def _first_per_key[T: ChannelCode](channels: Iterable[T]) -> dict[tuple[str, ...], T]:
+    """The first channel of each `channel_key`, in first-seen order."""
+    first: dict[tuple[str, ...], T] = {}
+    for channel in channels:
+        first.setdefault(channel_key(channel), channel)
+    return first
+
+
+def _seismogram_to_mini_seismogram[TChannel: Channel, TEvent: Event](
+    seismogram: Seismogram, context: FetchContext[TChannel, TEvent]
 ) -> MiniSeismogram:
     """Default `seismogram_transform`: the raw downloaded trace as a `MiniSeismogram`.
 
@@ -64,7 +81,7 @@ def _on_setattr_clear_cache[T](
 
 type _CacheKey = str
 """An [`entry.identity`][pysmo.tools.project.ProjectEntry.identity] string:
-the entry's content fingerprint (station codes, event hypocentre quantised to
+the entry's content fingerprint (channel codes, event hypocentre quantised to
 ~11 m / 100 m, explicit window). Keying on identity is strategy-agnostic (it
 encodes nothing about what a resolver reads) yet keeps distinct events apart,
 which a resolved-window key does not for two explicit windows that happen to
@@ -77,8 +94,8 @@ its outputs apart."""
 
 
 @define(kw_only=True)
-class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogram]:
-    """Declares station/event data to fetch on demand and transform into `TSeismogram`.
+class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogram]:
+    """Declares channel/event data to fetch on demand and transform into `TSeismogram`.
 
     A `PysmoProject` holds a flat list of
     [`ProjectEntry`][pysmo.tools.project.ProjectEntry] objects plus three
@@ -93,12 +110,12 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
     semantics: it is not a key, does not affect cache invalidation, and is
     not part of `resolution_context_digest` or any entry identity.
 
-    Generic over the station and event types of its `entries` (matching
+    Generic over the channel and event types of its `entries` (matching
     [`ProjectEntry`][pysmo.tools.project.ProjectEntry]'s parameter order)
     and the return type of `seismogram_transform`, all three inferred at
-    construction: `TStation` / `TEvent` from `entries` (build them with
+    construction: `TChannel` / `TEvent` from `entries` (build them with
     [`build_entries`][pysmo.tools.project.build_entries] from a list of, say,
-    `StationXML` and `QuakeML`, and `project.stations` / `project.events`
+    `StationXML` and `QuakeML`, and `project.channels` / `project.events`
     come back as `list[StationXML]` / `list[QuakeML]`), `TSeismogram` from
     `seismogram_transform`'s return type, defaulting to
     [`MiniSeismogram`][pysmo.MiniSeismogram] when the default transform is
@@ -137,9 +154,9 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
         recomputes it with the current parameters).
     """
 
-    # v3: seismogram_checksum's algorithm changed, so v2 checksums no longer
-    # compare; there is no migration, so reject rather than mis-compare.
-    _FORMAT_VERSION: ClassVar[int] = 3
+    # v4: entries hold a `channel`, not a `station`, and identities are v2.
+    # There is no migration, so an older pickle is rejected.
+    _FORMAT_VERSION: ClassVar[int] = 4
 
     name: str | None = field(
         default=None,
@@ -154,10 +171,10 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
     or any entry identity.
     """
 
-    entries: list[ProjectEntry[TStation, TEvent]] = field(
+    entries: list[ProjectEntry[TChannel, TEvent]] = field(
         factory=list, on_setattr=setters.pipe(setters.convert, _on_setattr_clear_cache)
     )
-    """Station/event/window selections making up this project.
+    """Channel/event/window selections making up this project.
 
     Build them with
     [`build_entries`][pysmo.tools.project.build_entries]; grow the project
@@ -168,7 +185,7 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
     keyed by entry content).
     """
 
-    seismogram_transform: SeismogramTransform[TStation, TEvent, TSeismogram] = field(
+    seismogram_transform: SeismogramTransform[TChannel, TEvent, TSeismogram] = field(
         # The default returns `MiniSeismogram`, which is `TSeismogram`'s own
         # default, but mypy still can't match a concrete return against the
         # bare type parameter in the class body.
@@ -191,7 +208,7 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
         default=_default_fetch_seismogram,
         on_setattr=setters.pipe(setters.convert, _on_setattr_clear_cache),
     )
-    """Download a seismogram for a station and absolute time window.
+    """Download a seismogram for a channel and absolute time window.
 
     Any [`SeismogramFetcher`][pysmo.tools.project.SeismogramFetcher] (see
     there for the call contract). Defaults to a private helper wrapping
@@ -207,7 +224,7 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
     [`TransformCache`][pysmo.tools.project.TransformCache] for those.
     """
 
-    window: WindowResolver[TStation, TEvent] = field(
+    window: WindowResolver[TChannel, TEvent] = field(
         default=PhaseWindow(),
         on_setattr=setters.pipe(setters.convert, _on_setattr_clear_cache),
     )
@@ -305,16 +322,16 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
             self._cache_generation += 1
 
     def _fetch(
-        self, entry: ProjectEntry[TStation, TEvent], *, _stacklevel: int = 3
+        self, entry: ProjectEntry[TChannel, TEvent], *, _stacklevel: int = 3
     ) -> TSeismogram:
         """Fetch, transform, and cache the seismogram for one entry.
 
         Internal primitive; see
         [`seismogram`][pysmo.tools.project.PysmoProject.seismogram] for the
-        public, station/event-based accessor built on top of this.
+        public, channel/event-based accessor built on top of this.
 
         Args:
-            entry: The station/event/window selection to fetch.
+            entry: The channel/event/window selection to fetch.
 
         Returns:
             The transformed result for `entry`, from cache if an entry with
@@ -346,7 +363,7 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
             else:
                 window = self.window(entry)
             seismogram = self.fetch_seismogram(
-                entry.station, window.starttime, window.endtime
+                entry.channel, window.starttime, window.endtime
             )
             # Checksum the raw trace pre-transform: the transform's output can
             # be mutated by downstream consumers (`ICCS` edits `initial_pick`/`refined_pick`/`flip`
@@ -379,7 +396,7 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
             and (self.on_checksum_mismatch != "ignore")
         ):
             message = (
-                f"Fetched data for {entry.station.network}.{entry.station.name} "
+                f"Fetched data for {'.'.join(channel_key(entry.channel))} "
                 + "no longer matches the checksum recorded when this entry was "
                 + "first fetched: the source data changed, or fetch_seismogram "
                 + "now yields the same samples in a different dtype."
@@ -394,27 +411,23 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
         return result
 
     @property
-    def stations(self) -> list[TStation]:
-        """Distinct stations across all entries, in first-seen order.
+    def channels(self) -> list[TChannel]:
+        """Distinct channels across all entries, in first-seen order.
 
-        A plain `@property`, not `@cached_property`: recomputed on each
-        access, same as
+        Channels with the same [`channel_key`][pysmo.channel_key] count as
+        one, and the first entry's channel object is returned for them. A
+        plain `@property`, not `@cached_property`: recomputed on each access,
+        same as
         [`ICCS.cc_seismograms`][pysmo.tools.iccs.ICCS.cc_seismograms]'s
-        precedent for a no-arg derived list view in this codebase. Compares
-        with `==` (attrs-generated equality, not identity or hashing;
-        `Station` is not hashable).
+        precedent for a no-arg derived list view in this codebase.
         """
-        seen: list[TStation] = []
-        for entry in self.entries:
-            if entry.station not in seen:
-                seen.append(entry.station)
-        return seen
+        return list(_first_per_key(entry.channel for entry in self.entries).values())
 
     @property
     def events(self) -> list[TEvent]:
         """Distinct events across all entries, excluding event-less entries.
 
-        In first-seen order; compares with `==`, same caveat as `stations`.
+        In first-seen order. Events are compared with `==`.
         """
         seen: list[TEvent] = []
         for entry in self.entries:
@@ -440,59 +453,68 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
         """
         return resolution_context_digest(self)
 
-    def events_for(self, station: TStation) -> list[TEvent | None]:
-        """Events available for one station, in first-seen order.
+    def events_for(self, channel: TChannel) -> list[TEvent | None]:
+        """Events available for one channel, in first-seen order.
 
-        `None` appears in the result if `station` has an event-less entry; an
-        event-less selection is a first-class member of this list, not a
-        special case to check for separately.
+        Entries match when their channel has the same
+        [`channel_key`][pysmo.channel_key] as `channel`. `None` appears in the
+        result if `channel` has an event-less entry. An event-less selection
+        is a first-class member of this list, not a special case to check for
+        separately.
         """
+        key = channel_key(channel)
         seen: list[TEvent | None] = []
         for entry in self.entries:
-            if entry.station == station and entry.event not in seen:
+            if channel_key(entry.channel) == key and entry.event not in seen:
                 seen.append(entry.event)
         return seen
 
-    def stations_for(self, event: TEvent | None) -> list[TStation]:
-        """Stations available for one event, in first-seen order.
+    def channels_for(self, event: TEvent | None) -> list[TChannel]:
+        """Channels available for one event, in first-seen order.
 
-        Pass `None` for stations with an event-less entry.
+        Pass `None` for channels with an event-less entry. Channels count as
+        one as in [`channels`][pysmo.tools.project.PysmoProject.channels].
         """
-        seen: list[TStation] = []
-        for entry in self.entries:
-            if entry.event == event and entry.station not in seen:
-                seen.append(entry.station)
-        return seen
+        channels = (e.channel for e in self.entries if e.event == event)
+        return list(_first_per_key(channels).values())
 
     def seismogram(
         self,
-        station: TStation,
+        channel: TChannel,
         event: TEvent | None = None,
         *,
         _stacklevel: int = 3,
     ) -> TSeismogram:
-        """Fetch (or return from cache) the result for one station/event combination.
+        """Fetch (or return from cache) the result for one channel/event combination.
+
+        The entry is found by the [`channel_key`][pysmo.channel_key] of
+        `channel` and by `event`, so any object with the same codes finds it.
 
         Args:
-            station: Station to fetch.
+            channel: Channel to fetch.
             event: Event to fetch for, or `None` for an event-less entry.
 
         Returns:
             The transformed result for the matching entry.
 
         Raises:
-            KeyError: If no entry matches this station/event combination.
+            KeyError: If no entry matches this channel/event combination.
             ValueError: If more than one entry matches: an authoring
-                mistake (e.g. the same station/event added twice with
+                mistake (e.g. the same channel/event added twice with
                 different explicit windows), surfaced rather than silently
                 resolved by picking one.
         """
-        matches = [e for e in self.entries if e.station == station and e.event == event]
+        key = channel_key(channel)
+        matches = [
+            e
+            for e in self.entries
+            if channel_key(e.channel) == key and e.event == event
+        ]
         if not matches:
-            raise KeyError("No entry for this station/event combination.")
+            raise KeyError("No entry for this channel/event combination.")
         if len(matches) > 1:
             raise ValueError(
-                "More than one entry matches this station/event combination."
+                "More than one entry matches this channel/event combination."
             )
         return self._fetch(matches[0], _stacklevel=_stacklevel)
 
@@ -513,22 +535,24 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
 
         Examples:
             >>> import pandas as pd
-            >>> from pysmo import MiniEvent, MiniSeismogram, MiniStation, Station
+            >>> from pysmo import ChannelCode, MiniChannel, MiniSeismogram
             >>> from pysmo.tools.project import ProjectEntry, PysmoProject
-            >>> def fake_fetch(station: Station, t0: pd.Timestamp, t1: pd.Timestamp):
+            >>> def fake_fetch(
+            ...     channel: ChannelCode, t0: pd.Timestamp, t1: pd.Timestamp
+            ... ) -> MiniSeismogram:
             ...     return MiniSeismogram(
             ...         begin_time=t0, delta=pd.Timedelta(seconds=1), data=[1.0, 2.0]
             ...     )
-            >>> station = MiniStation(
-            ...     name="ANMO",
+            >>> channel = MiniChannel.from_codes(
             ...     network="IU",
+            ...     name="ANMO",
             ...     location="00",
             ...     channel="BHZ",
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
             ... )
             >>> entry = ProjectEntry(
-            ...     station=station,
+            ...     channel=channel,
             ...     starttime=pd.Timestamp("2020-01-01T00:00:00Z"),
             ...     endtime=pd.Timestamp("2020-01-01T00:10:00Z"),
             ... )
@@ -548,20 +572,20 @@ class PysmoProject[TStation: Station, TEvent: Event, TSeismogram = MiniSeismogra
         """All seismograms for one event, e.g. ready for `ICCS(seismograms=...)`.
 
         Built from
-        [`stations_for`][pysmo.tools.project.PysmoProject.stations_for] and
+        [`channels_for`][pysmo.tools.project.PysmoProject.channels_for] and
         [`seismogram`][pysmo.tools.project.PysmoProject.seismogram], not an
         independent filter over `entries`.
 
-        Typed to require an `Event`, unlike `stations_for`/`events_for`
+        Typed to require an `Event`, unlike `channels_for`/`events_for`
         (which both treat `None` as first-class), deliberately: this
         method exists for the event-based bulk-fetch use case (`ICCS`),
         which has no equivalent "all event-less entries" workflow to
-        support. `[seismogram(s, None) for s in stations_for(None)]`
+        support. `[seismogram(c, None) for c in channels_for(None)]`
         already covers that case directly if it's ever needed.
         """
         return [
-            self.seismogram(station, event, _stacklevel=4)
-            for station in self.stations_for(event)
+            self.seismogram(channel, event, _stacklevel=4)
+            for channel in self.channels_for(event)
         ]
 
     def fetch_all(self) -> list[TSeismogram]:

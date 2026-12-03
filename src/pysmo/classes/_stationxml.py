@@ -8,10 +8,17 @@ from typing import Self
 import pandas as pd
 from attrs import converters, define, field, validators
 
-from pysmo import MiniResponseStage, MiniStagedResponse, Station
+from pysmo import (
+    ChannelCode,
+    MiniResponseStage,
+    MiniStagedResponse,
+    Sensor,
+    channel_key,
+)
 from pysmo.exceptions import MissingValueError
 from pysmo.lib.converters import to_azimuth, to_longitude, to_utc_timestamp
 from pysmo.lib.io._stationxml import _RawStationEpoch, parse_stationxml
+from pysmo.lib.protocols import satisfies_protocol
 from pysmo.lib.validators import is_azimuth, is_dip, is_latitude, is_longitude
 from pysmo.tools.web import fetch_stationxml
 
@@ -47,16 +54,44 @@ def _matching_epochs(
 
 
 @define(kw_only=True)
+class _StationXMLStation:
+    """A `Station` read from StationXML, with its codes as the document gives them."""
+
+    network: str = field(validator=validators.instance_of(str))
+    name: str = field(validator=validators.instance_of(str))
+    latitude: float = field(converter=float, validator=is_latitude)
+    longitude: float = field(converter=to_longitude, validator=is_longitude)
+    elevation: float | None = field(default=None, converter=converters.optional(float))
+
+
+@define(kw_only=True)
+class _StationXMLSensor:
+    """A `Sensor` read from StationXML, with its codes as the document gives them."""
+
+    location: str = field(validator=validators.instance_of(str))
+    station: _StationXMLStation
+    latitude: float = field(converter=float, validator=is_latitude)
+    longitude: float = field(converter=to_longitude, validator=is_longitude)
+    elevation: float | None = field(default=None, converter=converters.optional(float))
+    depth: float | None = field(default=None, converter=converters.optional(float))
+
+
+@define(kw_only=True)
 class StationXML:
     r"""Import class for FDSN StationXML station metadata.
 
     Reads one `<Channel>` epoch from a
     [FDSN StationXML](http://www.fdsn.org/xml/station/) document and exposes
-    it as a [`Station`][pysmo.Station]- and
-    [`Orientation`][pysmo.Orientation]-compatible object: NSLC identity,
-    coordinates, channel orientation, the epoch's validity window, and (when
-    the document was fetched at `level=response`) the instrument
+    it as a [`Channel`][pysmo.Channel]- and
+    [`Orientation`][pysmo.Orientation]-compatible object: the channel code,
+    its [`sensor`][pysmo.classes.StationXML.sensor] and station, the channel
+    orientation, the epoch's validity window, and (when the document was
+    fetched at `level=response`) the instrument
     [`response`][pysmo.classes.StationXML.response].
+
+    The sensor takes the channel's location, elevation, and depth. The
+    station takes the station's location and elevation, or the channel's
+    location where the station has none.
 
     A document commonly covers a channel's full history, i.e. several
     epochs. [`from_bytes`][pysmo.classes.StationXML.from_bytes] narrows to
@@ -79,35 +114,25 @@ class StationXML:
         ```python
         >>> from pathlib import Path
         >>> from pysmo.classes import StationXML
-        >>> station = StationXML.from_bytes(Path("example_stationxml.xml").read_bytes())
-        >>> station.network, station.name, station.channel
-        ('IU', 'ANMO', 'BHZ')
-        >>> station.response.input_units
+        >>> from pysmo import channel_key
+        >>> epoch = StationXML.from_bytes(Path("example_stationxml.xml").read_bytes())
+        >>> channel_key(epoch)
+        ('IU', 'ANMO', '00', 'BHZ')
+        >>> epoch.response.input_units
         'm/s'
         >>>
         ```
     """
 
-    network: str = field(validator=validators.instance_of(str))
-    """Network code."""
-
-    name: str = field(validator=validators.instance_of(str))
-    """Station code."""
-
-    location: str = field(validator=validators.instance_of(str))
-    """Location code (empty for a `level=station` epoch)."""
-
     channel: str = field(validator=validators.instance_of(str))
     """Channel code (empty for a `level=station` epoch)."""
 
-    latitude: float = field(converter=float, validator=is_latitude)
-    """Latitude in degrees, -90 to 90."""
+    sensor: Sensor = field(validator=satisfies_protocol(Sensor))
+    """Sensor the channel belongs to.
 
-    longitude: float = field(converter=to_longitude, validator=is_longitude)
-    """Longitude in degrees, -180 to 180 (-180 is stored as +180)."""
-
-    elevation: float | None = field(default=None, converter=converters.optional(float))
-    """Elevation in metres, or `None` if the document omits it."""
+    For an epoch read from a document, the sensor and its station hold the
+    codes exactly as the document gives them.
+    """
 
     start_date: pd.Timestamp = field(converter=to_utc_timestamp)
     """Start of this metadata epoch."""
@@ -176,8 +201,23 @@ class StationXML:
         self._dip = value
 
     @property
+    def network(self) -> str:
+        """Network code of the station (read-only)."""
+        return self.sensor.station.network
+
+    @property
+    def name(self) -> str:
+        """Station name (read-only)."""
+        return self.sensor.station.name
+
+    @property
+    def location(self) -> str:
+        """Location code of the sensor (read-only)."""
+        return self.sensor.location
+
+    @property
     def _nslc(self) -> str:
-        return f"{self.network}.{self.name}.{self.location}.{self.channel}"
+        return ".".join(channel_key(self))
 
     @property
     def has_response(self) -> bool:
@@ -284,7 +324,7 @@ class StationXML:
 
         Unlike [`from_bytes`][pysmo.classes.StationXML.from_bytes], this does
         not narrow: a document covering a channel's full history returns
-        several, each with its own NSLC / `start_date` / `end_date`.
+        several, each with its own codes, `start_date`, and `end_date`.
 
         Args:
             xml: Raw StationXML document bytes.
@@ -333,7 +373,7 @@ class StationXML:
         return instances
 
     @classmethod
-    def fetch(cls, *, station: Station, time: pd.Timestamp | None = None) -> Self:
+    def fetch(cls, *, channel: ChannelCode, time: pd.Timestamp | None = None) -> Self:
         """Fetch one channel's response epoch from EarthScope's FDSN station service.
 
         Fetches the full response history for the channel in one
@@ -344,9 +384,7 @@ class StationXML:
         [`all_from_bytes`][pysmo.classes.StationXML.all_from_bytes].
 
         Args:
-            station: Any object satisfying the [`Station`][pysmo.Station]
-                protocol. Provides the network, station, location and
-                channel for the request.
+            channel: Codes of the channel to request.
             time: Timestamp used to select the epoch. If `None`, the
                 currently-open epoch is selected.
 
@@ -362,20 +400,19 @@ class StationXML:
         Examples:
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
-            >>> from pysmo import MiniStation
+            >>> from pysmo import MiniChannelCode
             >>> from pysmo.classes import StationXML
-            >>> station = MiniStation(
-            ...     name="ANMO", network="IU", location="00", channel="BHZ",
-            ...     latitude=34.945981, longitude=-106.457133,
+            >>> channel = MiniChannelCode.from_codes(
+            ...     network="IU", name="ANMO", location="00", channel="BHZ"
             ... )
-            >>> epoch = StationXML.fetch(station=station)
+            >>> epoch = StationXML.fetch(channel=channel)
             >>> epoch.has_response
             True
             >>>
             ```
             <!-- skip: end -->
         """
-        epoch = cls.from_bytes(fetch_stationxml(station=station), time=time)
+        epoch = cls.from_bytes(fetch_stationxml(channel=channel), time=time)
         if not epoch.has_response:
             raise ValueError(
                 "fetched StationXML at level=response but it carried no "
@@ -406,14 +443,24 @@ class StationXML:
                     for stage in raw.response.digital_stages
                 ],
             )
-        return cls(
+        station = _StationXMLStation(
             network=raw.network,
             name=raw.station,
+            latitude=raw.station_latitude,
+            longitude=raw.station_longitude,
+            elevation=raw.station_elevation,
+        )
+        sensor = _StationXMLSensor(
             location=raw.location,
-            channel=raw.channel,
+            station=station,
             latitude=raw.latitude,
             longitude=raw.longitude,
             elevation=raw.elevation,
+            depth=raw.depth,
+        )
+        return cls(
+            channel=raw.channel,
+            sensor=sensor,
             azimuth=raw.azimuth,
             dip=raw.dip,
             start_date=raw.start_date,
@@ -422,42 +469,37 @@ class StationXML:
         )
 
 
-_Nslc = tuple[str, str, str, str]
-
-
 def resolve_epochs(
     epochs: Iterable[StationXML], time: pd.Timestamp
 ) -> list[StationXML]:
-    """Collapse station epochs to the one per NSLC valid at a given time.
+    """Collapse channel epochs to the one per channel valid at a given time.
 
-    Groups `epochs` by network/station/location/channel and, within each
+    Groups `epochs` by [`channel_key`][pysmo.channel_key] and, within each
     group, keeps the single epoch whose `[start_date, end_date)` window
     covers `time` (an epoch with no `end_date` is still open and covers any
-    time at or after its `start_date`). An NSLC with no covering epoch is
-    dropped; that station provably was not recording then.
+    time at or after its `start_date`). A channel with no covering epoch was
+    not recording then, and is dropped.
 
     Args:
-        epochs: Station epochs, e.g. from
+        epochs: Channel epochs, e.g. from
             [`StationXML.all_from_bytes`][pysmo.classes.StationXML.all_from_bytes].
-        time: The time each NSLC's metadata is resolved at (UTC).
+        time: The time each channel's metadata is resolved at (UTC).
 
     Returns:
-        One `StationXML` per NSLC that has a covering epoch, in first-seen
-        NSLC order.
+        One `StationXML` per channel that has a covering epoch, in first-seen
+        order.
 
     Raises:
-        ValueError: If an NSLC has more than one epoch covering `time`
+        ValueError: If a channel has more than one epoch covering `time`
             (overlapping validity windows, i.e. an invalid inventory).
     """
     time = to_utc_timestamp(time)
-    grouped: dict[_Nslc, list[StationXML]] = defaultdict(list)
+    grouped: dict[tuple[str, str, str, str], list[StationXML]] = defaultdict(list)
     for epoch in epochs:
-        grouped[(epoch.network, epoch.name, epoch.location, epoch.channel)].append(
-            epoch
-        )
+        grouped[channel_key(epoch)].append(epoch)
 
     resolved: list[StationXML] = []
-    for nslc, group in grouped.items():
+    for key, group in grouped.items():
         covering = [
             epoch
             for epoch in group
@@ -468,7 +510,7 @@ def resolve_epochs(
             continue
         if len(covering) > 1:
             raise ValueError(
-                f"{'.'.join(nslc)} has {len(covering)} epochs covering {time}."
+                f"{'.'.join(key)} has {len(covering)} epochs covering {time}."
             )
         resolved.append(covering[0])
     return resolved

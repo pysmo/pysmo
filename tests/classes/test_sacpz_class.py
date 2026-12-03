@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from pysmo import MiniStation
+from pysmo import MiniChannel
 from pysmo.classes import SacPZ
 
 SINGLE_FIXTURE = (
@@ -115,8 +115,8 @@ class TestAllFromText:
 
 class TestFetch:
     @pytest.fixture()
-    def station(self) -> MiniStation:
-        return MiniStation(
+    def channel(self) -> MiniChannel:
+        return MiniChannel.from_codes(
             name="ANMO",
             network="IU",
             location="00",
@@ -126,7 +126,7 @@ class TestFetch:
         )
 
     def test_fetches_and_parses(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         calls: list[tuple[str, dict[str, object]]] = []
 
@@ -138,7 +138,7 @@ class TestFetch:
 
         monkeypatch.setattr("pysmo.tools.web.http_get", fake_http_get)
 
-        response = SacPZ.fetch(station=station)
+        response = SacPZ.fetch(channel=channel)
 
         assert response.network == "IU"
         assert response.station == "ANMO"
@@ -151,7 +151,7 @@ class TestFetch:
         assert "time" not in fields
 
     def test_time_param_passed_through_when_given(
-        self, monkeypatch: pytest.MonkeyPatch, station: MiniStation
+        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
     ) -> None:
         calls: list[tuple[str, dict[str, object]]] = []
 
@@ -163,7 +163,7 @@ class TestFetch:
 
         monkeypatch.setattr("pysmo.tools.web.http_get", fake_http_get)
 
-        SacPZ.fetch(station=station, time=pd.Timestamp("2016-01-01T00:00:00Z"))
+        SacPZ.fetch(channel=channel, time=pd.Timestamp("2016-01-01T00:00:00Z"))
 
         _, fields = calls[0]
         assert fields["time"] == "2016-01-01T00:00:00+00:00"

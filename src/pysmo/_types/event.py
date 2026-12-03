@@ -7,18 +7,20 @@ from pysmo.lib.converters import to_longitude, to_utc_timestamp
 from pysmo.lib.validators import is_latitude, is_longitude
 from pysmo.typing import UtcTimestamp
 
-from .location_with_depth import LocationWithDepth
+from .location import Location
 
 __all__ = ["Event", "MiniEvent"]
 
 
-class Event(LocationWithDepth, Protocol):
+class Event(Location, Protocol):
     """Protocol class to define the `Event` type.
 
-    A seismic event: a hypocentre from
-    [`LocationWithDepth`][pysmo.LocationWithDepth] together with an origin
-    time.
+    A seismic event: a hypocentre, given as a [`Location`][pysmo.Location]
+    and a depth, together with an origin time.
     """
+
+    depth: float
+    """Hypocentre depth in metres, positive downwards."""
 
     time: pd.Timestamp
     """Event origin time."""
@@ -64,4 +66,4 @@ class MiniEvent:
     depth: float = field(
         converter=float, on_setattr=setters.pipe(setters.convert, setters.validate)
     )
-    """Event depth in metres, positive downwards."""
+    """Hypocentre depth in metres, positive downwards."""

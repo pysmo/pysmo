@@ -220,9 +220,16 @@ inherits from two smaller types, `Location` and
 ```
 
 `Station` then has [`latitude`][pysmo.Location.latitude] and
-[`longitude`][pysmo.Location.longitude] from `Location`, and `name`, `network`,
-`location`, and `channel` from `StationCode`. A `Station` class can therefore be
-passed to any function annotated with `Location` or `StationCode`.
+[`longitude`][pysmo.Location.longitude] from `Location`, and `network` and
+`name` from `StationCode`. A `Station` class can therefore be passed to any
+function annotated with `Location` or `StationCode`.
+
+The levels below a station, [`Sensor`][pysmo.Sensor] and
+[`Channel`][pysmo.Channel], are built the same way, with one addition: each
+holds a read-only reference to the level above instead of repeating its
+attributes. A channel reaches its station through its sensor
+(`channel.sensor.station`), and a function that needs only a station takes a
+`Station`, not a `Channel`.
 
 In short:
 
@@ -265,13 +272,13 @@ just extended differently in practice.
 
 The third is an **internal-refactor type**: it exists purely to let a pysmo
 function type-check, or to name a slice of behaviour pysmo's own code shares,
-not because anything outside pysmo needed naming.
-[`StationCode`][pysmo.StationCode] is an example: the network/station/
-location/channel identity common to [`Station`][pysmo.Station] and to format
-records like [`StationXML`][pysmo.classes.StationXML] that carry NSLC codes
-without necessarily carrying coordinates. Nobody has a competing `StationCode`
-design in the wild; extracting it is about avoiding duplication in pysmo's own
-code, not a response to anything external.
+not because anything outside pysmo needed naming. The code types
+([`StationCode`][pysmo.StationCode], [`SensorCode`][pysmo.SensorCode], and
+[`ChannelCode`][pysmo.ChannelCode]) are an example: the codes that identify a
+station, sensor, or channel, without its location. Formats like miniSEED carry
+these codes but no location. Nobody has a competing `ChannelCode` design in the
+wild. Extracting the code types avoids duplication in pysmo's own code and is
+not a response to anything external.
 
 The [`Location`][pysmo.Location]-in-`Station` inheritance described above is the
 same "reuse simple types" instinct, applied one step earlier: instead of

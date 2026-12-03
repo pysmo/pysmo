@@ -5,91 +5,41 @@ from pysmo import MiniStation
 
 class TestMiniStation:
     def test_create_instance(self) -> None:
-        """Test creating an instance."""
-
-        # can't create an instance without kwargs
         with pytest.raises(TypeError):
-            ministation = MiniStation()  # type: ignore
+            MiniStation()  # type: ignore[call-arg]
+        station = MiniStation(network="nt", name="stat", latitude=1.1, longitude=2.2)
+        assert station.name == "stat"
+        assert station.latitude == 1.1
+        assert station.longitude == 2.2
+        assert station.elevation is None
 
-        name, network, channel, latitude, longitude = (
-            "stat",
-            "nt",
-            "BHZ",
-            1.1,
-            2.2,
-        )
-        ministation = MiniStation(
-            name=name,
-            network=network,
-            channel=channel,
-            latitude=latitude,
-            longitude=longitude,
-        )
-        assert isinstance(ministation, MiniStation)
-        assert ministation.name == "stat"
-        assert ministation.latitude == 1.1
-        assert ministation.longitude == 2.2
+    def test_change_attributes(self, station: MiniStation) -> None:
+        station.network = "n2"
+        assert station.network == "n2"
+        with pytest.raises(ValueError):
+            station.elevation = "abc"  # type: ignore[assignment]
+        station.elevation = 123
+        assert station.elevation == 123
+        assert isinstance(station.elevation, float)
+        station.latitude = -90
+        station.latitude = 90
+        assert station.latitude == 90
+        with pytest.raises(ValueError):
+            station.latitude = -91
+        with pytest.raises(ValueError):
+            station.latitude = 91
+        station.longitude = -180  # the antimeridian, canonicalised to +180
+        assert station.longitude == 180
+        with pytest.raises(ValueError):
+            station.longitude = 181
 
-    def test_change_attributes(self) -> None:
-        """Test changing attributes."""
+    @pytest.mark.parametrize("field", ["network", "name"])
+    @pytest.mark.parametrize("bad", ["", " IU", "IU "])
+    def test_code_validation(self, station: MiniStation, field: str, bad: str) -> None:
+        with pytest.raises(ValueError):
+            setattr(station, field, bad)
 
-        name, network, channel, latitude, longitude = (
-            "stat",
-            "nt",
-            "BHZ",
-            1.1,
-            2.2,
-        )
-        ministation = MiniStation(
-            name=name,
-            network=network,
-            channel=channel,
-            latitude=latitude,
-            longitude=longitude,
-        )
-        ministation.network = "n2"
-        assert ministation.network == "n2"
-        with pytest.raises(ValueError):
-            ministation.elevation = "abc"  # type: ignore
-        ministation.elevation = 123
-        assert ministation.elevation == 123
-        ministation.name = "asdf"
-        assert ministation.name == "asdf"
-        ministation.latitude = -90
-        ministation.latitude = 90
-        assert ministation.latitude == 90
-        with pytest.raises(ValueError):
-            ministation.latitude = -91
-        with pytest.raises(ValueError):
-            ministation.latitude = 91
-        ministation.longitude = -179.9
-        ministation.longitude = 180
-        assert ministation.longitude == 180
-        ministation.longitude = -180  # the antimeridian, canonicalised to +180
-        assert ministation.longitude == 180
-        with pytest.raises(ValueError):
-            ministation.longitude = -180.5
-        with pytest.raises(ValueError):
-            ministation.longitude = 181
-
-        # Test validation for other fields
-        with pytest.raises(ValueError):
-            ministation.name = ""
-        with pytest.raises(ValueError):
-            ministation.name = "ABCDEF"
-        with pytest.raises(ValueError):
-            ministation.network = ""
-        with pytest.raises(ValueError):
-            ministation.network = "ABC"
-        with pytest.raises(ValueError):
-            ministation.channel = "AB"
-        with pytest.raises(ValueError):
-            ministation.channel = "ABCD"
-
-        # Test location converter and validator
-        ministation.location = "0"
-        assert ministation.location == " 0"
-        ministation.location = "00"
-        assert ministation.location == "00"
-        with pytest.raises(ValueError):
-            ministation.location = "000"
+    def test_no_upper_length_limit(self, station: MiniStation) -> None:
+        station.network = "XXXXXXXX"
+        station.name = "LONGNAME"
+        assert station.network == "XXXXXXXX"

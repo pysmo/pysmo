@@ -22,9 +22,9 @@ such as [`attrs`][], which pysmo uses throughout.
 Mismatched units are a common source of errors and tedious format conversions.
 Pysmo assumes [SI](https://en.wikipedia.org/wiki/International_System_of_Units)
 units throughout, even where other conventions are common in seismology. This is
-also consistent with [`scipy.constants`][], for example. A notable case is
-[`depth`][pysmo.LocationWithDepth.depth], which is in metres, positive
-downwards, where many seismological tools use kilometres instead.
+also consistent with [`scipy.constants`][], for example. A notable case is an
+event's [`depth`][pysmo.Event.depth], which is in metres, positive downwards,
+where many seismological tools use kilometres instead.
 
 ## Time
 
@@ -84,6 +84,15 @@ attribute raises [`MissingValueError`][pysmo.exceptions.MissingValueError]
 rather than returning `None`. Every pysmo class does this, and classes written
 to match pysmo types should do the same. Code written against a type can then
 handle a missing value the same way, whatever class it was given.
+
+## Compare stations, sensors, and channels by key
+
+Classes keep codes as their source writes them, for example a padded location
+code, or `"--"` for an empty one. Two objects describe the same station, sensor,
+or channel when their keys are equal
+([`station_key`][pysmo.station_key], [`sensor_key`][pysmo.sensor_key],
+[`channel_key`][pysmo.channel_key]), not when the objects or their codes compare
+equal with `==`.
 
 ## Prefer functions over methods
 
