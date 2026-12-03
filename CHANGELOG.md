@@ -122,6 +122,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - **(plotutils)** Draw plotseis through an explicit Axes, not stateful pyplot
 - **(lib)** Reorganise the shared attrs helper layer
 - **(iccs)** [**breaking**] Rename t0/t1 to initial_pick/refined_pick and split modules
+- Replace int | float annotations with float
 
 ### 🚀 New Features
 
