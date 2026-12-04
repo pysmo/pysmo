@@ -9,44 +9,46 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
+import attrs
 import pandas as pd
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from pysmo import (
-    Channel,
-    ChannelCode,
     Event,
-    MiniChannel,
     MiniEvent,
     MiniSeismogram,
+    MiniSensor,
     Seismogram,
+    Sensor,
 )
+from pysmo.lib.identities import ChannelIdentity
 from pysmo.tools.project import (
     FetchContext,
     PhaseWindow,
     ProjectEntry,
     PysmoProject,
-    UnknownEntryIdentity,
+    UnknownEntryDigest,
     WindowResult,
     build_entries,
 )
+from tests._identities import mini_sensor
 
 # `identity_transform` returns the bare `Seismogram` protocol, so a project
 # built with it in these tests is parameterised on `Seismogram`, not the
 # `MiniSeismogram` default.
-type ProjectT = PysmoProject[MiniChannel, MiniEvent, Seismogram]
+type ProjectT = PysmoProject[MiniSensor, MiniEvent, Seismogram]
 
 FETCH_CALLS: list[tuple[str, pd.Timestamp, pd.Timestamp]] = []
 FETCH_DATA_OVERRIDE: dict[str, list[float]] = {}
 
 
 def fake_fetch_seismogram(
-    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> Seismogram:
     """Module-level (not a closure) stand-in for a real network fetch."""
-    name = channel.sensor.station.name
+    name = channel.sensor.station.code
     FETCH_CALLS.append((name, starttime, endtime))
     data = FETCH_DATA_OVERRIDE.get(name, [1.0, 2.0, 3.0])
     return MiniSeismogram(
@@ -55,21 +57,21 @@ def fake_fetch_seismogram(
 
 
 def other_fake_fetch_seismogram(
-    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> Seismogram:
     """A second, distinct top-level fetch function for swap tests."""
     return fake_fetch_seismogram(channel, starttime, endtime)
 
 
-def identity_transform[TChannel: Channel, TEvent: Event](
-    seismogram: Seismogram, context: FetchContext[TChannel, TEvent]
+def identity_transform[TSensor: Sensor, TEvent: Event](
+    seismogram: Seismogram, context: FetchContext[TSensor, TEvent]
 ) -> Seismogram:
     """Module-level (not a closure) transform returning the seismogram unchanged."""
     return seismogram
 
 
-def other_identity_transform[TChannel: Channel, TEvent: Event](
-    seismogram: Seismogram, context: FetchContext[TChannel, TEvent]
+def other_identity_transform[TSensor: Sensor, TEvent: Event](
+    seismogram: Seismogram, context: FetchContext[TSensor, TEvent]
 ) -> Seismogram:
     """A second, distinct top-level transform function for swap tests."""
     return seismogram
@@ -94,9 +96,13 @@ def _reset_fetch_state() -> None:
 
 
 @pytest.fixture()
-def project(channel_anmo: MiniChannel, event_maule: MiniEvent) -> ProjectT:
+def project(
+    sensor_anmo: MiniSensor, channel_anmo: ChannelIdentity, event_maule: MiniEvent
+) -> ProjectT:
     return PysmoProject(
-        entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+        entries=[
+            ProjectEntry(sensor=sensor_anmo, channel=channel_anmo, event=event_maule)
+        ],
         seismogram_transform=identity_transform,
         fetch_seismogram=fake_fetch_seismogram,
         window=phase_window(),
@@ -104,32 +110,93 @@ def project(channel_anmo: MiniChannel, event_maule: MiniEvent) -> ProjectT:
 
 
 class TestProjectEntry:
-    def test_defaults(self, channel_anmo: MiniChannel, event_maule: MiniEvent) -> None:
-        entry = ProjectEntry(channel=channel_anmo, event=event_maule)
+    def test_defaults(
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
+    ) -> None:
+        entry = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
         assert entry.starttime is None
         assert entry.endtime is None
         assert entry.checksum is None
 
-    def test_bare_entry_rejected(self, channel_anmo: MiniChannel) -> None:
+    def test_bare_entry_rejected(
+        self, sensor_anmo: MiniSensor, channel_anmo: ChannelIdentity
+    ) -> None:
         with pytest.raises(ValueError, match="window or an event"):
-            ProjectEntry(channel=channel_anmo)
+            ProjectEntry(sensor=sensor_anmo, channel=channel_anmo)
 
-    def test_half_specified_window_rejected(self, channel_anmo: MiniChannel) -> None:
+    def test_half_specified_window_rejected(
+        self, sensor_anmo: MiniSensor, channel_anmo: ChannelIdentity
+    ) -> None:
         with pytest.raises(ValueError, match="both starttime and endtime"):
-            ProjectEntry(channel=channel_anmo, starttime="2024-01-01T00:00:00")
+            ProjectEntry(
+                sensor=sensor_anmo,
+                channel=channel_anmo,
+                starttime="2024-01-01T00:00:00",
+            )
 
-    def test_reversed_window_rejected(self, channel_anmo: MiniChannel) -> None:
+    def test_reversed_window_rejected(
+        self, sensor_anmo: MiniSensor, channel_anmo: ChannelIdentity
+    ) -> None:
         with pytest.raises(ValueError, match="starttime must be before endtime"):
             ProjectEntry(
+                sensor=sensor_anmo,
                 channel=channel_anmo,
                 starttime="2024-01-01T01:00:00",
                 endtime="2024-01-01T00:00:00",
             )
 
-    def test_string_and_datetime_converted_to_utc_timestamp(
-        self, channel_anmo: MiniChannel
+    def test_reassigned_channel_must_match_sensor(
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        channel_cacb: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         entry = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
+        with pytest.raises(ValueError, match="is not recorded by sensor"):
+            entry.channel = channel_cacb
+        assert entry.channel == channel_anmo
+
+    def test_reassigned_sensor_must_match_channel(
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        event_maule: MiniEvent,
+    ) -> None:
+        entry = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
+        with pytest.raises(ValueError, match="is not recorded by sensor"):
+            entry.sensor = sensor_cacb
+        assert entry.sensor is sensor_anmo
+
+    def test_evolve_moves_entry_to_another_sensor(
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
+        event_maule: MiniEvent,
+    ) -> None:
+        entry = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
+        moved = attrs.evolve(entry, sensor=sensor_cacb, channel=channel_cacb)
+        assert moved.channel == channel_cacb
+
+    def test_string_and_datetime_converted_to_utc_timestamp(
+        self, sensor_anmo: MiniSensor, channel_anmo: ChannelIdentity
+    ) -> None:
+        entry = ProjectEntry(
+            sensor=sensor_anmo,
             channel=channel_anmo,
             starttime="2024-01-01T00:00:00",
             endtime="2024-01-01T00:01:00",
@@ -142,56 +209,71 @@ class TestProjectEntry:
 class TestQuerySurface:
     def test_channels_and_events_distinct_first_seen(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
         event_other: MiniEvent,
     ) -> None:
         project = PysmoProject(
             entries=[
-                ProjectEntry(channel=channel_anmo, event=event_maule),
-                ProjectEntry(channel=channel_cacb, event=event_maule),
-                ProjectEntry(channel=channel_anmo, event=event_other),
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                ),
+                ProjectEntry(
+                    sensor=sensor_cacb, channel=channel_cacb, event=event_maule
+                ),
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_other
+                ),
             ],
             seismogram_transform=identity_transform,
         )
         assert project.channels == [channel_anmo, channel_cacb]
+        assert project.sensors == [sensor_anmo, sensor_cacb]
         assert project.events == [event_maule, event_other]
 
-    def test_channels_are_identified_by_key(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent, event_other: MiniEvent
+    def test_sensors_are_identified_by_identity(
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
+        event_other: MiniEvent,
     ) -> None:
-        # Same codes, different object and location: one channel to the project.
-        moved = MiniChannel.from_codes(
-            network="IU",
-            name="ANMO",
-            location="00",
-            channel="LHZ",
-            latitude=35.0,
-            longitude=-106.0,
-        )
-        assert moved != channel_anmo
+        # Same identity, different object and location: one sensor to the project.
+        moved = mini_sensor("IU", "ANMO", "00", latitude=35.0, longitude=-106.0)
+        assert moved != sensor_anmo
         project = PysmoProject(
             entries=[
-                ProjectEntry(channel=channel_anmo, event=event_maule),
-                ProjectEntry(channel=moved, event=event_other),
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                ),
+                ProjectEntry(sensor=moved, channel=channel_anmo, event=event_other),
             ],
             fetch_seismogram=fake_fetch_seismogram,
             seismogram_transform=identity_transform,
             window=phase_window(),
         )
+        assert project.sensors == [sensor_anmo]
         assert project.channels == [channel_anmo]
-        assert project.channels_for(event_other) == [moved]
-        assert project.events_for(moved) == [event_maule, event_other]
-        assert project.seismogram(moved, event_maule) is not None
+        assert project.channels_for(event_other) == [channel_anmo]
+        assert project.events_for(channel_anmo) == [event_maule, event_other]
+        assert project.seismogram(channel_anmo, event_other) is not None
 
     def test_events_excludes_eventless_entries(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
             entries=[
-                ProjectEntry(channel=channel_anmo, event=event_maule),
-                ProjectEntry[MiniChannel, MiniEvent](
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                ),
+                ProjectEntry[MiniSensor, MiniEvent](
+                    sensor=sensor_anmo,
                     channel=channel_anmo,
                     starttime="2024-01-01T00:00:00Z",
                     endtime="2024-01-01T00:01:00Z",
@@ -202,12 +284,18 @@ class TestQuerySurface:
         assert project.events == [event_maule]
 
     def test_events_for_includes_none_for_eventless_entry(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
             entries=[
-                ProjectEntry(channel=channel_anmo, event=event_maule),
-                ProjectEntry[MiniChannel, MiniEvent](
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                ),
+                ProjectEntry[MiniSensor, MiniEvent](
+                    sensor=sensor_anmo,
                     channel=channel_anmo,
                     starttime="2024-01-01T00:00:00Z",
                     endtime="2024-01-01T00:01:00Z",
@@ -218,11 +306,12 @@ class TestQuerySurface:
         assert project.events_for(channel_anmo) == [event_maule, None]
 
     def test_channels_for_none_returns_eventless_channels(
-        self, channel_anmo: MiniChannel
+        self, sensor_anmo: MiniSensor, channel_anmo: ChannelIdentity
     ) -> None:
         project = PysmoProject(
             entries=[
-                ProjectEntry[MiniChannel, MiniEvent](
+                ProjectEntry[MiniSensor, MiniEvent](
+                    sensor=sensor_anmo,
                     channel=channel_anmo,
                     starttime="2024-01-01T00:00:00Z",
                     endtime="2024-01-01T00:01:00Z",
@@ -257,14 +346,19 @@ class TestQuerySurface:
 class TestFetchAll:
     def test_fetches_every_entry_including_eventless(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
             entries=[
-                ProjectEntry(channel=channel_anmo, event=event_maule),
-                ProjectEntry[MiniChannel, MiniEvent](
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                ),
+                ProjectEntry[MiniSensor, MiniEvent](
+                    sensor=sensor_cacb,
                     channel=channel_cacb,
                     starttime="2024-01-01T00:00:00Z",
                     endtime="2024-01-01T00:01:00Z",
@@ -283,26 +377,37 @@ class TestFetchAll:
 
 class TestSeismogramCaching:
     def test_repeated_call_uses_cache(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project.seismogram(channel_anmo, event_maule)
         project.seismogram(channel_anmo, event_maule)
         assert len(FETCH_CALLS) == 1
 
     def test_cache_hit_does_not_re_resolve_the_window(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         calls = {"n": 0}
         base = phase_window()
 
         def counting_window(
-            entry: ProjectEntry[MiniChannel, MiniEvent],
+            entry: ProjectEntry[MiniSensor, MiniEvent],
         ) -> WindowResult:
             calls["n"] += 1
             return base(entry)
 
         project: ProjectT = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=counting_window,
@@ -312,13 +417,20 @@ class TestSeismogramCaching:
         assert calls["n"] == 1
 
     def test_distinct_entries_produce_distinct_cache_entries(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
-        other_channel = MiniChannel(channel="LHN", sensor=channel_anmo.sensor)
+        other_channel = attrs.evolve(channel_anmo, code="LHN")
         project = PysmoProject(
             entries=[
-                ProjectEntry(channel=channel_anmo, event=event_maule),
-                ProjectEntry(channel=other_channel, event=event_maule),
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                ),
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=other_channel, event=event_maule
+                ),
             ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
@@ -329,15 +441,23 @@ class TestSeismogramCaching:
         assert len(FETCH_CALLS) == 2
 
     def test_event_derived_and_explicit_window_entries_not_merged(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         predicted = event_maule.time + pd.Timedelta(seconds=100.0)
         explicit_start = predicted + pd.Timedelta(minutes=-2)
         explicit_end = predicted + pd.Timedelta(minutes=8)
 
-        event_entry = ProjectEntry(channel=channel_anmo, event=event_maule)
-        explicit_entry = ProjectEntry[MiniChannel, MiniEvent](
-            channel=channel_anmo, starttime=explicit_start, endtime=explicit_end
+        event_entry = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
+        explicit_entry = ProjectEntry[MiniSensor, MiniEvent](
+            sensor=sensor_anmo,
+            channel=channel_anmo,
+            starttime=explicit_start,
+            endtime=explicit_end,
         )
         project = PysmoProject(
             entries=[event_entry, explicit_entry],
@@ -350,12 +470,19 @@ class TestSeismogramCaching:
         assert len(FETCH_CALLS) == 2
 
     def test_entries_with_the_same_identity_share_one_fetch(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         # Two entries with the same identity (same channel and event) share a
         # single fetch and result.
-        entry_a = ProjectEntry(channel=channel_anmo, event=event_maule)
-        entry_b = ProjectEntry(channel=channel_anmo, event=event_maule)
+        entry_a = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
+        entry_b = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
         project = PysmoProject(
             entries=[entry_a, entry_b],
             seismogram_transform=identity_transform,
@@ -366,7 +493,11 @@ class TestSeismogramCaching:
         assert len(FETCH_CALLS) == 1
 
     def test_same_explicit_window_different_events_not_merged(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent, event_other: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
+        event_other: MiniEvent,
     ) -> None:
         # Two entries sharing a channel and an identical explicit window but
         # carrying different events stay distinct: a transform reading
@@ -374,15 +505,23 @@ class TestSeismogramCaching:
         t0 = pd.Timestamp("2020-01-01T00:00:00Z")
         t1 = pd.Timestamp("2020-01-01T00:10:00Z")
         entry_a = ProjectEntry(
-            channel=channel_anmo, event=event_maule, starttime=t0, endtime=t1
+            sensor=sensor_anmo,
+            channel=channel_anmo,
+            event=event_maule,
+            starttime=t0,
+            endtime=t1,
         )
         entry_b = ProjectEntry(
-            channel=channel_anmo, event=event_other, starttime=t0, endtime=t1
+            sensor=sensor_anmo,
+            channel=channel_anmo,
+            event=event_other,
+            starttime=t0,
+            endtime=t1,
         )
         seen_events: list[object] = []
 
         def tag_transform(
-            seismogram: Seismogram, context: FetchContext[MiniChannel, MiniEvent]
+            seismogram: Seismogram, context: FetchContext[MiniSensor, MiniEvent]
         ) -> Seismogram:
             seen_events.append(context.entry.event)
             return seismogram
@@ -401,23 +540,28 @@ class TestSeismogramCaching:
 
 class TestSeismogramErrors:
     def test_no_match_raises_key_error(
-        self, project: ProjectT, channel_cacb: MiniChannel
+        self, project: ProjectT, sensor_cacb: MiniSensor, channel_cacb: ChannelIdentity
     ) -> None:
         with pytest.raises(KeyError):
             project.seismogram(channel_cacb)
 
     def test_duplicate_match_raises_value_error(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
             entries=[
                 ProjectEntry(
+                    sensor=sensor_anmo,
                     channel=channel_anmo,
                     event=event_maule,
                     starttime="2024-01-01T00:00:00Z",
                     endtime="2024-01-01T00:01:00Z",
                 ),
                 ProjectEntry(
+                    sensor=sensor_anmo,
                     channel=channel_anmo,
                     event=event_maule,
                     starttime="2024-06-01T00:00:00Z",
@@ -432,7 +576,11 @@ class TestSeismogramErrors:
 
 class TestCacheInvalidation:
     def test_window_reassignment_triggers_refetch(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project.seismogram(channel_anmo, event_maule)
         project.window = phase_window(phase="S")
@@ -441,7 +589,11 @@ class TestCacheInvalidation:
         assert FETCH_CALLS[0][1] != FETCH_CALLS[1][1]
 
     def test_window_field_change_triggers_refetch(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project.seismogram(channel_anmo, event_maule)
         project.window = phase_window(pre_pick=pd.Timedelta(minutes=-1))
@@ -449,7 +601,11 @@ class TestCacheInvalidation:
         assert len(FETCH_CALLS) == 2
 
     def test_fetch_seismogram_change_triggers_refetch(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project.seismogram(channel_anmo, event_maule)
         project.fetch_seismogram = other_fake_fetch_seismogram
@@ -457,7 +613,11 @@ class TestCacheInvalidation:
         assert len(FETCH_CALLS) == 2
 
     def test_transform_change_triggers_refetch(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project.seismogram(channel_anmo, event_maule)
         project.seismogram_transform = other_identity_transform
@@ -465,7 +625,11 @@ class TestCacheInvalidation:
         assert len(FETCH_CALLS) == 2
 
     def test_unrelated_reassignment_of_same_value_does_not_refetch(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project.seismogram(channel_anmo, event_maule)
         project.window = phase_window()  # equal to the value it already was
@@ -473,7 +637,11 @@ class TestCacheInvalidation:
         assert len(FETCH_CALLS) == 1
 
     def test_equal_but_distinct_object_does_not_refetch(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project.seismogram(channel_anmo, event_maule)
         # A fresh PhaseWindow with equal fields -- exercises the `==` branch,
@@ -496,7 +664,7 @@ class TestCacheInvalidation:
         fetch_count = 0
 
         def counting_fetch(
-            channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+            channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
         ) -> Seismogram:
             nonlocal fetch_count
             fetch_count += 1
@@ -504,14 +672,10 @@ class TestCacheInvalidation:
                 begin_time=starttime, delta=pd.Timedelta(seconds=1), data=[1.0, 2.0]
             )
 
-        channel = MiniChannel.from_codes(
-            network="IU",
-            name="ANMO",
-            location="00",
-            channel="LHZ",
-            latitude=34.945981,
-            longitude=-106.457133,
+        sensor = mini_sensor(
+            "IU", "ANMO", "00", latitude=34.945981, longitude=-106.457133
         )
+        channel = ChannelIdentity(sensor=sensor.identity, code="LHZ")
         event = MiniEvent(
             latitude=-36.122,
             longitude=-72.898,
@@ -519,7 +683,7 @@ class TestCacheInvalidation:
             time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
         )
         project: ProjectT = PysmoProject(
-            entries=[ProjectEntry(channel=channel, event=event)],
+            entries=[ProjectEntry(sensor=sensor, channel=channel, event=event)],
             seismogram_transform=identity_transform,
             fetch_seismogram=counting_fetch,  # type: ignore[arg-type]
             window=phase_window(),
@@ -540,14 +704,20 @@ class TestCacheInvalidation:
 class TestSeismogramsFor:
     def test_one_result_per_channel_in_order(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
             entries=[
-                ProjectEntry(channel=channel_cacb, event=event_maule),
-                ProjectEntry(channel=channel_anmo, event=event_maule),
+                ProjectEntry(
+                    sensor=sensor_cacb, channel=channel_cacb, event=event_maule
+                ),
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                ),
             ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
@@ -566,22 +736,32 @@ class TestSeismogramsFor:
 
 class TestGet:
     def test_get_happy_path(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         entry = project.entries[0]
-        result = project.get(entry.identity)
+        result = project.get(entry.digest)
         assert len(FETCH_CALLS) == 1
         assert FETCH_CALLS[0][0] == "ANMO"
         assert list(result.data) == [1.0, 2.0, 3.0]
 
     def test_get_cold_miss_and_subsequent_cached(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
     ) -> None:
-        entry1 = ProjectEntry(channel=channel_anmo, event=event_maule)
-        entry2 = ProjectEntry(channel=channel_cacb, event=event_maule)
+        entry1 = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
+        entry2 = ProjectEntry(
+            sensor=sensor_cacb, channel=channel_cacb, event=event_maule
+        )
         project = PysmoProject(
             entries=[entry1, entry2],
             seismogram_transform=identity_transform,
@@ -590,25 +770,25 @@ class TestGet:
         )
 
         # Cold project, fetch only entry1 by identity
-        r1 = project.get(entry1.identity)
+        r1 = project.get(entry1.digest)
         assert len(FETCH_CALLS) == 1
         assert FETCH_CALLS[0][0] == "ANMO"
 
         # Subsequent call uses cache
-        r1_again = project.get(entry1.identity)
+        r1_again = project.get(entry1.digest)
         assert len(FETCH_CALLS) == 1
         assert r1 == r1_again
 
         # Fetching entry2 fetches only entry2
-        _ = project.get(entry2.identity)
+        _ = project.get(entry2.digest)
         assert len(FETCH_CALLS) == 2
         assert FETCH_CALLS[1][0] == "CACB"
 
-    def test_get_unknown_identity_raises(self, project: ProjectT) -> None:
+    def test_get_unknown_digest_raises(self, project: ProjectT) -> None:
         fake_id = "v1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-        with pytest.raises(UnknownEntryIdentity) as exc_info:
+        with pytest.raises(UnknownEntryDigest) as exc_info:
             project.get(fake_id)
-        assert exc_info.value.identity == fake_id
+        assert exc_info.value.digest == fake_id
         assert isinstance(exc_info.value, LookupError)
         # Subclasses KeyError so one `except KeyError` also covers
         # PysmoProject.seismogram's unknown-channel/event case.
@@ -616,29 +796,41 @@ class TestGet:
         assert fake_id in str(exc_info.value)
 
     def test_get_multiple_matches_raises_value_error(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
-        entry1 = ProjectEntry(channel=channel_anmo, event=event_maule)
-        entry2 = ProjectEntry(channel=channel_anmo, event=event_maule)
+        entry1 = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
+        entry2 = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
         project = PysmoProject(
             entries=[entry1, entry2],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=phase_window(),
         )
-        assert entry1.identity == entry2.identity
-        with pytest.raises(
-            ValueError, match="More than one entry resolves to identity"
-        ):
-            project.get(entry1.identity)
+        assert entry1.digest == entry2.digest
+        with pytest.raises(ValueError, match="More than one entry resolves to digest"):
+            project.get(entry1.digest)
 
 
 class TestPickling:
     def test_cache_empty_after_round_trip_but_entries_survive(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=phase_window(),
@@ -658,9 +850,14 @@ class TestPickling:
         assert len(FETCH_CALLS) == 2
 
     def test_equality_ignores_cache_state(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
-        entries = [ProjectEntry(channel=channel_anmo, event=event_maule)]
+        entries = [
+            ProjectEntry(sensor=sensor_anmo, channel=channel_anmo, event=event_maule)
+        ]
         used = PysmoProject(
             entries=entries,
             seismogram_transform=identity_transform,
@@ -678,10 +875,17 @@ class TestPickling:
         assert used == unused
 
     def test_format_version_mismatch_raises_on_unpickle(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=phase_window(),
@@ -689,22 +893,29 @@ class TestPickling:
         state = project.__getstate__()
         state["_format_version"] = 999
         with pytest.raises(
-            ValueError, match=r"state format v999; this pysmo .* uses v4"
+            ValueError, match=r"state format v999; this pysmo .* uses v5"
         ):
             project.__setstate__(state)
 
     def test_missing_format_version_defaults_to_zero_and_raises(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=phase_window(),
         )
         state = project.__getstate__()
         del state["_format_version"]
-        with pytest.raises(ValueError, match=r"state format v0; this pysmo .* uses v4"):
+        with pytest.raises(ValueError, match=r"state format v0; this pysmo .* uses v5"):
             project.__setstate__(state)
 
     @given(st.text() | st.none())
@@ -723,21 +934,17 @@ class TestPickling:
 
     @given(st.text(), st.text())
     def test_equality_with_name(self, name_a: str, name_b: str) -> None:
-        channel = MiniChannel.from_codes(
-            network="IU",
-            name="ANMO",
-            location="00",
-            channel="LHZ",
-            latitude=34.945981,
-            longitude=-106.457133,
+        sensor = mini_sensor(
+            "IU", "ANMO", "00", latitude=34.945981, longitude=-106.457133
         )
+        channel = ChannelIdentity(sensor=sensor.identity, code="LHZ")
         event = MiniEvent(
             latitude=-36.122,
             longitude=-72.898,
             depth=22900.0,
             time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
         )
-        entries = [ProjectEntry(channel=channel, event=event)]
+        entries = [ProjectEntry(sensor=sensor, channel=channel, event=event)]
         p_a1 = PysmoProject(name=name_a, entries=entries)
         p_a2 = PysmoProject(name=name_a, entries=entries)
         p_b = PysmoProject(name=name_b, entries=entries)
@@ -753,16 +960,23 @@ class TestPickling:
 
 class TestThreadSafety:
     def test_concurrent_calls_converge_on_one_cached_result(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         def slow_fetch_seismogram(
-            channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+            channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
         ) -> Seismogram:
             time.sleep(0.01)  # widen the race window between threads
             return fake_fetch_seismogram(channel, starttime, endtime)
 
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=slow_fetch_seismogram,
             window=phase_window(),
@@ -786,20 +1000,27 @@ class TestThreadSafety:
         assert len(project._cache) == 1
 
     def test_parameter_change_mid_fetch_returns_result_uncached(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         fetch_started = threading.Event()
         may_finish = threading.Event()
 
         def blocking_fetch(
-            channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+            channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
         ) -> Seismogram:
             fetch_started.set()
             may_finish.wait(timeout=5)
             return fake_fetch_seismogram(channel, starttime, endtime)
 
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=blocking_fetch,
             window=phase_window(),
@@ -825,7 +1046,11 @@ class TestThreadSafety:
 
 class TestChecksum:
     def test_checksum_set_on_first_fetch(
-        self, project: ProjectT, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        project: ProjectT,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         entry = project.entries[0]
         assert entry.checksum is None
@@ -834,10 +1059,17 @@ class TestChecksum:
         assert entry.checksum.startswith("sha256:")
 
     def test_checksum_survives_pickling_but_cache_does_not(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=phase_window(),
@@ -853,10 +1085,13 @@ class TestChecksum:
     def test_mismatch_policy(
         self,
         policy: Literal["warn", "raise", "ignore"],
-        channel_anmo: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
         event_maule: MiniEvent,
     ) -> None:
-        entry = ProjectEntry(channel=channel_anmo, event=event_maule)
+        entry = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
         project = PysmoProject(
             entries=[entry],
             seismogram_transform=identity_transform,
@@ -867,7 +1102,7 @@ class TestChecksum:
         project.seismogram(channel_anmo, event_maule)
         original_checksum = entry.checksum
 
-        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.name] = [9.0, 9.0, 9.0]
+        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.code] = [9.0, 9.0, 9.0]
         project.clear_cache()
 
         if policy == "warn":
@@ -882,9 +1117,14 @@ class TestChecksum:
         assert entry.checksum == original_checksum
 
     def test_warning_stacklevel_points_at_seismogram_caller(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
-        entry = ProjectEntry(channel=channel_anmo, event=event_maule)
+        entry = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
         project = PysmoProject(
             entries=[entry],
             seismogram_transform=identity_transform,
@@ -892,7 +1132,7 @@ class TestChecksum:
             window=phase_window(),
         )
         project.seismogram(channel_anmo, event_maule)
-        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.name] = [9.0, 9.0, 9.0]
+        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.code] = [9.0, 9.0, 9.0]
         project.clear_cache()
 
         with warnings.catch_warnings(record=True) as caught:
@@ -903,9 +1143,14 @@ class TestChecksum:
         assert caught[0].lineno == call_lineno
 
     def test_warning_stacklevel_points_at_seismograms_for_caller(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
-        entry = ProjectEntry(channel=channel_anmo, event=event_maule)
+        entry = ProjectEntry(
+            sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+        )
         project = PysmoProject(
             entries=[entry],
             seismogram_transform=identity_transform,
@@ -913,7 +1158,7 @@ class TestChecksum:
             window=phase_window(),
         )
         project.seismogram(channel_anmo, event_maule)
-        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.name] = [9.0, 9.0, 9.0]
+        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.code] = [9.0, 9.0, 9.0]
         project.clear_cache()
 
         with warnings.catch_warnings(record=True) as caught:
@@ -926,7 +1171,8 @@ class TestChecksum:
 
 def test_default_fetch_seismogram_uses_miniseed(
     monkeypatch: pytest.MonkeyPatch,
-    channel_anmo: MiniChannel,
+    sensor_anmo: MiniSensor,
+    channel_anmo: ChannelIdentity,
     event_maule: MiniEvent,
     reference_event_assets: dict[str, Path],
 ) -> None:
@@ -939,7 +1185,9 @@ def test_default_fetch_seismogram_uses_miniseed(
     monkeypatch.setattr("pysmo.tools.web.http_get", fake_http_get)
 
     project = PysmoProject(
-        entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+        entries=[
+            ProjectEntry(sensor=sensor_anmo, channel=channel_anmo, event=event_maule)
+        ],
         window=phase_window(),
     )
     seismogram = project.seismogram(channel_anmo, event_maule)
@@ -951,10 +1199,12 @@ def test_default_fetch_seismogram_uses_miniseed(
 
 @pytest.mark.real_web_request
 def test_default_fetch_seismogram_live(
-    channel_anmo: MiniChannel, event_maule: MiniEvent
+    sensor_anmo: MiniSensor, channel_anmo: ChannelIdentity, event_maule: MiniEvent
 ) -> None:
     project = PysmoProject(
-        entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+        entries=[
+            ProjectEntry(sensor=sensor_anmo, channel=channel_anmo, event=event_maule)
+        ],
         seismogram_transform=identity_transform,
     )
     seismogram = project.seismogram(channel_anmo, event_maule)
@@ -963,10 +1213,17 @@ def test_default_fetch_seismogram_live(
 
 class TestProjectResolutionContextDigest:
     def test_digest_stable_across_fetch_seismogram_swap(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=phase_window(),
@@ -977,10 +1234,17 @@ class TestProjectResolutionContextDigest:
         assert project.resolution_context_digest == d1
 
     def test_digest_changes_on_window_swap(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=phase_window(phase="P"),
@@ -991,10 +1255,17 @@ class TestProjectResolutionContextDigest:
         assert project.resolution_context_digest != d1
 
     def test_digest_changes_on_transform_swap(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=[ProjectEntry(channel=channel_anmo, event=event_maule)],
+            entries=[
+                ProjectEntry(
+                    sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+                )
+            ],
             seismogram_transform=identity_transform,
             fetch_seismogram=fake_fetch_seismogram,
             window=phase_window(),
@@ -1008,13 +1279,16 @@ class TestProjectResolutionContextDigest:
 class TestBuildEntries:
     def test_full_cross_product_when_no_predicate(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
         event_other: MiniEvent,
     ) -> None:
         entries = build_entries(
-            [channel_anmo, channel_cacb], [event_maule, event_other]
+            [(sensor_anmo, channel_anmo), (sensor_cacb, channel_cacb)],
+            [event_maule, event_other],
         )
         assert len(entries) == 4
         # channels-outer, events-inner
@@ -1027,31 +1301,44 @@ class TestBuildEntries:
 
     def test_predicate_filters_pairs(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
     ) -> None:
         entries = build_entries(
-            [channel_anmo, channel_cacb],
+            [(sensor_anmo, channel_anmo), (sensor_cacb, channel_cacb)],
             [event_maule],
-            lambda c, e: c.sensor.station.network == "IU",
+            lambda s, e: s.identity.station.network_code == "IU",
         )
         assert [e.channel for e in entries] == [channel_anmo]
 
-    def test_empty_inputs(self, channel_anmo: MiniChannel) -> None:
-        assert build_entries([channel_anmo], []) == []
+    def test_empty_inputs(
+        self, sensor_anmo: MiniSensor, channel_anmo: ChannelIdentity
+    ) -> None:
+        assert build_entries([(sensor_anmo, channel_anmo)], []) == []
 
     def test_accepts_generators(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
-        entries = build_entries((s for s in [channel_anmo]), (e for e in [event_maule]))
+        entries = build_entries(
+            (pair for pair in [(sensor_anmo, channel_anmo)]),
+            (e for e in [event_maule]),
+        )
         assert len(entries) == 1
 
     def test_project_from_build_entries(
-        self, channel_anmo: MiniChannel, event_maule: MiniEvent
+        self,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=build_entries([channel_anmo], [event_maule]),
+            entries=build_entries([(sensor_anmo, channel_anmo)], [event_maule]),
             seismogram_transform=identity_transform,
         )
         assert project.events == [event_maule]
@@ -1059,19 +1346,23 @@ class TestBuildEntries:
 
     def test_incremental_growth_keeps_warm_cache(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=build_entries([channel_anmo], [event_maule]),
+            entries=build_entries([(sensor_anmo, channel_anmo)], [event_maule]),
             fetch_seismogram=fake_fetch_seismogram,
             seismogram_transform=identity_transform,
             window=phase_window(),
         )
         first = project.seismogram(channel_anmo, event_maule)
 
-        project.entries.extend(build_entries([channel_cacb], [event_maule]))
+        project.entries.extend(
+            build_entries([(sensor_cacb, channel_cacb)], [event_maule])
+        )
 
         assert project.seismogram(channel_anmo, event_maule) is first
         second = project.seismogram(channel_cacb, event_maule)
@@ -1087,18 +1378,23 @@ class TestBuildEntries:
                 slice(1, 1), [extra]
             ),  # splice, keep both originals
             lambda entries, extra: entries.reverse(),
-            lambda entries, extra: entries.sort(key=lambda e: e.channel.channel),
+            lambda entries, extra: entries.sort(key=lambda e: e.channel.code),
         ],
     )
     def test_in_place_entries_mutation_never_stales_the_cache(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
         mutate: "object",
     ) -> None:
         project = PysmoProject(
-            entries=build_entries([channel_anmo, channel_cacb], [event_maule]),
+            entries=build_entries(
+                [(sensor_anmo, channel_anmo), (sensor_cacb, channel_cacb)],
+                [event_maule],
+            ),
             fetch_seismogram=fake_fetch_seismogram,
             seismogram_transform=identity_transform,
             window=phase_window(),
@@ -1108,7 +1404,8 @@ class TestBuildEntries:
         FETCH_CALLS.clear()
 
         # a fresh, non-colliding entry (event-less window on ANMO)
-        extra = ProjectEntry[MiniChannel, MiniEvent](
+        extra = ProjectEntry[MiniSensor, MiniEvent](
+            sensor=sensor_anmo,
             channel=channel_anmo,
             starttime="2024-01-01T00:00:00Z",
             endtime="2024-01-01T00:01:00Z",
@@ -1122,12 +1419,17 @@ class TestBuildEntries:
 
     def test_removing_an_entry_orphans_its_cached_result(
         self,
-        channel_anmo: MiniChannel,
-        channel_cacb: MiniChannel,
+        sensor_anmo: MiniSensor,
+        channel_anmo: ChannelIdentity,
+        sensor_cacb: MiniSensor,
+        channel_cacb: ChannelIdentity,
         event_maule: MiniEvent,
     ) -> None:
         project = PysmoProject(
-            entries=build_entries([channel_anmo, channel_cacb], [event_maule]),
+            entries=build_entries(
+                [(sensor_anmo, channel_anmo), (sensor_cacb, channel_cacb)],
+                [event_maule],
+            ),
             fetch_seismogram=fake_fetch_seismogram,
             seismogram_transform=identity_transform,
             window=phase_window(),
@@ -1142,8 +1444,8 @@ class TestBuildEntries:
         assert project.seismogram(channel_cacb, event_maule) is not None
 
 
-def _mini_seismogram_transform[TChannel: Channel, TEvent: Event](
-    seismogram: Seismogram, context: FetchContext[TChannel, TEvent]
+def _mini_seismogram_transform[TSensor: Sensor, TEvent: Event](
+    seismogram: Seismogram, context: FetchContext[TSensor, TEvent]
 ) -> MiniSeismogram:
     return MiniSeismogram(
         begin_time=seismogram.begin_time,
@@ -1152,7 +1454,9 @@ def _mini_seismogram_transform[TChannel: Channel, TEvent: Event](
     )
 
 
-def _static_typing_checks(events: list[MiniEvent], channels: list[MiniChannel]) -> None:
+def _static_typing_checks(
+    events: list[MiniEvent], channels: list[tuple[MiniSensor, ChannelIdentity]]
+) -> None:
     """Compile-time only (pytest-mypy): generic parameters infer from construction.
 
     Never called — mypy fails the run if any assignment below widens. No
@@ -1160,23 +1464,23 @@ def _static_typing_checks(events: list[MiniEvent], channels: list[MiniChannel]) 
     concrete parameters, including `TSeismogram` from the default transform.
     """
     entries = build_entries(channels, events)
-    entries_typed: list[ProjectEntry[MiniChannel, MiniEvent]] = entries
+    entries_typed: list[ProjectEntry[MiniSensor, MiniEvent]] = entries
 
     project = PysmoProject(entries=entries)
-    project_typed: PysmoProject[MiniChannel, MiniEvent, MiniSeismogram] = project
+    project_typed: PysmoProject[MiniSensor, MiniEvent, MiniSeismogram] = project
 
     narrowed_events: list[MiniEvent] = project.events
-    narrowed_channels: list[MiniChannel] = project.channels
+    narrowed_sensors: list[MiniSensor] = project.sensors
     fetched: list[MiniSeismogram] = project.seismograms_for(events[0])
     custom = PysmoProject(
         entries=entries, seismogram_transform=_mini_seismogram_transform
     )
-    custom_typed: PysmoProject[MiniChannel, MiniEvent, MiniSeismogram] = custom
+    custom_typed: PysmoProject[MiniSensor, MiniEvent, MiniSeismogram] = custom
     _ = (
         entries_typed,
         project_typed,
         narrowed_events,
-        narrowed_channels,
+        narrowed_sensors,
         fetched,
         custom_typed,
     )

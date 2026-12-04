@@ -12,9 +12,10 @@ stages, each with a default that can be replaced.
 
 Projects are built from a list of
 [`ProjectEntry`][pysmo.tools.project.ProjectEntry] objects. Each entry holds
-a channel, plus an event, an explicit window (`starttime`/`endtime`), or
-both. The event is optional: an entry without one just needs an explicit
-window. The first stage resolves each entry to an absolute fetch window, a [`WindowResult`][pysmo.tools.project.WindowResult]:
+a channel and the sensor that records it, plus an event, an explicit window
+(`starttime`/`endtime`), or both. An entry without an event needs an explicit
+window. The first stage resolves each entry to an absolute fetch window, a
+[`WindowResult`][pysmo.tools.project.WindowResult]:
 
 - An entry with an explicit window uses it as-is, even if it also has an
   event.
@@ -39,7 +40,7 @@ Explicit -->|No| Window --> Result
 
 Tip: Custom window resolvers
     The `window` resolver holds the project's windowing policy: given an
-    event and a channel, it decides which stretch of time to fetch.
+    entry, it decides which stretch of time to fetch.
     `PhaseWindow` places it around a predicted phase arrival. A custom
     [`WindowResolver`][pysmo.tools.project.WindowResolver] can apply any
     other rule, such as a fixed span after the origin time, or a window
@@ -116,18 +117,28 @@ earthquake:
 
 ```python
 >>> import pandas as pd
->>> from pysmo import MiniChannel, MiniEvent
+>>> from pysmo import MiniEvent, MiniSensor, MiniStation
+>>> from pysmo.lib.identities import (
+...     ChannelIdentity,
+...     SensorIdentity,
+...     StationIdentity,
+... )
 >>> from pysmo.tools.project import ProjectEntry, PysmoProject
 >>>
->>> channel_anmo = MiniChannel.from_codes(
-...     network="IU", name="ANMO", location="00", channel="LHZ",
+>>> station_anmo = MiniStation(
+...     identity=StationIdentity(network_code="IU", code="ANMO"),
 ...     latitude=34.945981, longitude=-106.457133,
 ... )
+>>> sensor_anmo = MiniSensor(
+...     identity=SensorIdentity(station=station_anmo.identity, code="00"),
+...     station=station_anmo, latitude=34.945981, longitude=-106.457133,
+... )
+>>> channel_anmo = ChannelIdentity(sensor=sensor_anmo.identity, code="LHZ")
 >>> event_maule = MiniEvent(
 ...     latitude=-36.122, longitude=-72.898, depth=22900.0,
 ...     time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
 ... )
->>> entry = ProjectEntry(channel=channel_anmo, event=event_maule)
+>>> entry = ProjectEntry(sensor=sensor_anmo, channel=channel_anmo, event=event_maule)
 >>> project = PysmoProject(entries=[entry])
 >>>
 ```
@@ -173,13 +184,13 @@ Fetching the seismogram runs stages 2 and 3: the default
 
 A project may cover too many channels and events to write each `ProjectEntry`
 by hand. [`build_entries`][pysmo.tools.project.build_entries] creates the
-entries from lists of channels and events: it pairs every channel with every
-event and keeps the pairs an optional filter function accepts. Its inputs are
-plain lists of channels and events. In the example below, they are parsed
+entries from a list of `(sensor, channel)` pairs and a list of events: it
+pairs every channel with every event and keeps the pairs an optional filter
+function accepts. In the example below, the channels and events are parsed
 from a station inventory and an event catalogue, then narrowed with list
-comprehensions. The project is generic over the event and channel types it is
-built from, so `project.events` / `project.channels` return those concrete
-types, not the bare [`Event`][pysmo.Event] / [`Channel`][pysmo.Channel]
+comprehensions. The project is generic over the sensor and event types it is
+built from, so `project.sensors` and `project.events` return those concrete
+types, not the bare [`Sensor`][pysmo.Sensor] and [`Event`][pysmo.Event]
 protocols.
 
 ??? quote "example_catalogue.xml"
@@ -194,7 +205,7 @@ protocols.
 
 ```python
 >>> from pathlib import Path
->>> from pysmo import Channel, Event
+>>> from pysmo import Event, Sensor
 >>> from pysmo.classes import QuakeML, StationXML, resolve_epochs
 >>> from pysmo.tools.azdist import haversine
 >>> from pysmo.tools.project import build_entries
@@ -202,19 +213,20 @@ protocols.
 >>> events = QuakeML.all_from_bytes(Path("example_catalogue.xml").read_bytes())
 >>> strong = [e for e in events if (e.magnitude or 0) >= 8.0]
 >>> inventory = StationXML.all_from_bytes(Path("example_inventory.xml").read_bytes())
->>> bhz = [e for e in inventory if e.channel == "BHZ"]
->>> channels = resolve_epochs(bhz, strong[0].time)
+>>> bhz = [e for e in inventory if e.channel.code == "BHZ"]
+>>> epochs = resolve_epochs(bhz, strong[0].time)
+>>> channels = [(epoch.sensor, epoch.channel) for epoch in epochs]
 >>> len(strong), len(channels)
 (1, 1)
 >>>
->>> def teleseismic_p(channel: Channel, event: Event) -> bool:
-...     return haversine(event, channel.sensor.station) <= 95.0
+>>> def teleseismic_p(sensor: Sensor, event: Event) -> bool:
+...     return haversine(event, sensor.station) <= 95.0
 >>> entries = build_entries(channels, strong, teleseismic_p)
 >>> project_from_catalogue = PysmoProject(entries=entries)
 >>> [type(e).__name__ for e in project_from_catalogue.events]
 ['QuakeML']
->>> [type(c).__name__ for c in project_from_catalogue.channels]
-['StationXML']
+>>> [str(c) for c in project_from_catalogue.channels]
+['IU.ANMO.00.BHZ']
 >>>
 ```
 
@@ -241,6 +253,7 @@ resolver is then not used:
 >>> fixed_window_project = PysmoProject(
 ...     entries=[
 ...         ProjectEntry(
+...             sensor=sensor_anmo,
 ...             channel=channel_anmo,
 ...             starttime="2010-02-27T05:00:00Z",
 ...             endtime="2010-02-27T06:00:00Z",
@@ -330,7 +343,7 @@ rather than a plain function so `pre_filt` is configurable per instance:
 ...     pre_filt: tuple[float, float, float, float]
 ...
 ...     def __call__(
-...         self, seismogram: Seismogram, context: FetchContext[Channel, Event]
+...         self, seismogram: Seismogram, context: FetchContext[Sensor, Event]
 ...     ) -> MiniIccsSeismogram:
 ...         response = StationXML.fetch(
 ...             channel=context.entry.channel, time=context.starttime
@@ -414,10 +427,10 @@ saved project requires the same code to be importable.
 top-level function in an importable module, a [`functools.partial`][] of
 one, or an instance of a callable `attrs` class with only picklable fields;
 not a lambda or closure. A callable that needs its own configuration (e.g.
-filter corner frequencies) should be an `attrs` class. Its fields are saved with it, and they are what
-`resolution_context_digest` uses to fingerprint `window` and
-`seismogram_transform` (see "Identifying entries and changes" below). `PhaseWindow` is
-one such class.
+filter corner frequencies) should be an `attrs` class. Its fields are saved
+with it, and they are what `resolution_context_digest` uses to fingerprint
+`window` and `seismogram_transform` (see "Referring to entries and detecting
+changes" below). `PhaseWindow` is one such class.
 
 Unpickling runs arbitrary code, so a saved project is safe to load only when
 it was produced locally or comes from a trusted source. The version check on
@@ -426,16 +439,16 @@ check, and runs after the file has already been unpickled. Sharing a project
 with someone else therefore means sharing the Python code that builds it,
 not the pickle file.
 
-## Identifying entries and changes
+## Referring to entries and detecting changes
 
 Entries, project settings, and fetched waveforms each have an identifying
 string. These allow a seismogram to be referred to outside the project, and
 changes to the project or the archive data to be detected:
 
-- [`entry.identity`][pysmo.tools.project.ProjectEntry.identity] identifies
+- [`entry.digest`][pysmo.tools.project.ProjectEntry.digest] identifies
   an entry by its channel, event, and explicit window. It is computed
   without fetching anything. Passing it to
-  [`project.get(identity)`][pysmo.tools.project.PysmoProject.get] fetches
+  [`project.get(digest)`][pysmo.tools.project.PysmoProject.get] fetches
   and transforms that entry, also on a project whose entries have never been
   fetched.
 - [`project.resolution_context_digest`][pysmo.tools.project.PysmoProject.resolution_context_digest]
@@ -443,20 +456,23 @@ changes to the project or the archive data to be detected:
   `seismogram_transform`. It changes when either of them does, before
   anything is fetched. Reassigning `fetch_seismogram` does not change it.
 - [`entry.checksum`][pysmo.tools.project.ProjectEntry.checksum] identifies
-  the waveform fetched for an entry, and only exists after the first fetch. A later fetch with a different checksum
-  means the archive data have changed (see stage 2).
+  the waveform fetched for an entry, and only exists after the first fetch. A
+  later fetch with a different checksum means the archive data have changed
+  (see stage 2).
 
-An entry built from the same channel and event has the same identity, and
-no checksum until it is fetched. Changing the `window` resolver changes the
-digest:
+An entry built from the same channel and event has the same digest, and no
+checksum until it is fetched. Changing the `window` resolver changes
+`resolution_context_digest`:
 
 ```python
 >>> from pysmo.tools.project import PhaseWindow
 >>>
->>> same_entry = ProjectEntry(channel=channel_anmo, event=event_maule)
->>> same_entry.identity == entry.identity
+>>> same_entry = ProjectEntry(
+...     sensor=sensor_anmo, channel=channel_anmo, event=event_maule
+... )
+>>> same_entry.digest == entry.digest
 True
->>> same_entry.identity[:3]
+>>> same_entry.digest[:3]
 'v2:'
 >>> same_entry.checksum is None
 True
@@ -471,14 +487,14 @@ False
 """
 
 from ..._utils import export_module_names
-from ._entry import ProjectEntry, build_entries
-from ._identity import (
-    UnknownEntryIdentity,
-    callable_identity,
-    entry_identity,
-    entry_identity_components,
+from ._digest import (
+    UnknownEntryDigest,
+    callable_digest,
+    entry_digest,
+    entry_digest_components,
     resolution_context_digest,
 )
+from ._entry import ProjectEntry, build_entries
 from ._phasewindow import PhaseWindow
 from ._project import PysmoProject
 from ._transformcache import TransformCache
@@ -498,13 +514,13 @@ __all__ = [
     "SeismogramFetcher",
     "SeismogramTransform",
     "TransformCache",
-    "UnknownEntryIdentity",
+    "UnknownEntryDigest",
     "WindowResolver",
     "WindowResult",
     "build_entries",
-    "callable_identity",
-    "entry_identity",
-    "entry_identity_components",
+    "callable_digest",
+    "entry_digest",
+    "entry_digest_components",
     "resolution_context_digest",
 ]
 

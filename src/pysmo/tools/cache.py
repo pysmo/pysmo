@@ -30,16 +30,25 @@ Examples:
     <!-- skip: start if(not run_real_web_requests) -->
     ```python
     >>> import pandas as pd
-    >>> from pysmo import MiniChannelCode, Seismogram
+    >>> from pysmo import Seismogram
     >>> from pysmo.classes import SAC
+    >>> from pysmo.lib.identities import (
+    ...     ChannelIdentity,
+    ...     SensorIdentity,
+    ...     StationIdentity,
+    ... )
     >>> from pysmo.tools.cache import FetchCache
     >>> from pysmo.tools.web import fetch_sac
     >>>
     >>> def parse_sac_seismogram_zip(raw: bytes) -> Seismogram:
     ...     return SAC.from_zip(raw).seismogram
     ...
-    >>> channel = MiniChannelCode.from_codes(
-    ...     network="IU", name="ANMO", location="00", channel="LHZ"
+    >>> channel = ChannelIdentity(
+    ...     sensor=SensorIdentity(
+    ...         station=StationIdentity(network_code="IU", code="ANMO"),
+    ...         code="00",
+    ...     ),
+    ...     code="LHZ",
     ... )
     >>> starttime = pd.Timestamp("2010-02-27T06:44:00Z")
     >>> endtime = pd.Timestamp("2010-02-27T06:54:00Z")
@@ -69,9 +78,10 @@ from typing import Any, Protocol
 import pandas as pd
 from attrs import define, field, validators
 
-from pysmo import ChannelCode, Seismogram, channel_key
+from pysmo import Seismogram
 from pysmo._utils import attrs_getstate, attrs_setstate
 from pysmo.lib.converters import to_utc_timestamp
+from pysmo.lib.identities import ChannelIdentity
 from pysmo.typing import PositiveInt
 
 __all__ = ["BlobCache", "FetchCache", "RawFetcher", "RawParser"]
@@ -148,7 +158,11 @@ class RawFetcher(Protocol):
     """
 
     def __call__(
-        self, *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+        self,
+        *,
+        channel: ChannelIdentity,
+        starttime: pd.Timestamp,
+        endtime: pd.Timestamp,
     ) -> bytes:
         """Fetch raw bytes for `channel` over `starttime` to `endtime`."""
         ...
@@ -479,8 +493,8 @@ class FetchCache:
     [`PysmoProject`][pysmo.tools.project.PysmoProject]'s `fetch_seismogram`.
     A database written by pysmo's earlier `SqliteArchiveFetcher` is read
     as-is: the constructor is the same, and existing `.sqlite3` files need no
-    migration. Rows that older versions stored under a location code of `"--"`
-    are found too, and stored again under the current key.
+    migration. Rows that released versions stored under a location code of
+    `"--"` are found too, and stored again under the current key.
     """
 
     path: Path = field(converter=Path)
@@ -538,7 +552,7 @@ class FetchCache:
         self._cache.close()
 
     def __call__(
-        self, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+        self, channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
     ) -> Seismogram:
         """Return the `Seismogram` for `channel` and window, from cache when possible.
 
@@ -569,14 +583,22 @@ class FetchCache:
 
 
 def _fetch_key(
-    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelIdentity,
+    starttime: pd.Timestamp,
+    endtime: pd.Timestamp,
+    *,
+    location_code: str | None = None,
 ) -> str:
     # json.dumps escapes each field, so a value containing the delimiter
     # can't collide with another channel/window. Timestamps are normalised to
     # UTC so two spellings of the same instant produce the same key.
+    sensor = channel.sensor
     return json.dumps(
         [
-            *channel_key(channel),
+            sensor.station.network_code,
+            sensor.station.code,
+            sensor.code if location_code is None else location_code,
+            channel.code,
             to_utc_timestamp(starttime).isoformat(),
             to_utc_timestamp(endtime).isoformat(),
         ]
@@ -584,23 +606,13 @@ def _fetch_key(
 
 
 def _legacy_fetch_key(
-    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> str | None:
-    """The key older versions used, where it differs from `_fetch_key`'s.
+    """The key released versions used, where it differs from `_fetch_key`'s.
 
-    Older versions only stripped codes, so they kept a location code of `"--"`.
+    Released versions kept a location code of `"--"` as written, which an
+    identity stores as `""`.
     """
-    location = channel.sensor.location.strip()
-    if location != "--":
+    if channel.sensor.code:
         return None
-    network, name, _, code = channel_key(channel)
-    return json.dumps(
-        [
-            network,
-            name,
-            location,
-            code,
-            to_utc_timestamp(starttime).isoformat(),
-            to_utc_timestamp(endtime).isoformat(),
-        ]
-    )
+    return _fetch_key(channel, starttime, endtime, location_code="--")

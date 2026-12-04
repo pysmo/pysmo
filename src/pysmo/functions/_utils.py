@@ -63,7 +63,7 @@ def copy_from_mini(
 
     [Copies][copy.copy] every attribute of the `source` Mini instance onto a
     compatible `target` instance. An attribute that holds another Mini
-    instance, such as the `sensor` of a [`MiniChannel`][pysmo.MiniChannel],
+    instance, such as the `station` of a [`MiniSensor`][pysmo.MiniSensor],
     is copied onto the matching object of `target` in the same way, rather
     than replacing it.
 
@@ -91,7 +91,8 @@ def copy_from_mini(
             f"Unable to copy to target: {type(target)} not compatible with {type(source)}."
         )
 
-    for field in source_fields:
+    # Nested Mini fields first, so validators of plain fields see the copied values.
+    for field in sorted(source_fields, key=lambda f: _mini_class_for(f.type) is None):
         name = field.name
         if name in update:
             continue
@@ -114,14 +115,10 @@ def clone_to_mini[TMini: _AnyMini](
     with.
 
     The clone is Mini throughout: an attribute that holds another pysmo type,
-    such as the `sensor` of a [`Channel`][pysmo.Channel] or the `stages` of a
+    such as the `station` of a [`Sensor`][pysmo.Sensor] or the `stages` of a
     [`StagedResponse`][pysmo.StagedResponse], is cloned into the matching
     Mini class too. The clone therefore shares no pysmo-typed objects with
     `source`, and changing it never changes `source`.
-
-    Codes such as a channel code are stripped of surrounding whitespace,
-    which the Mini classes refuse but a file may hold. Other changes to codes
-    are left to the key helpers, so a location code of `"--"` is kept.
 
     If the source instance is missing an attribute for which a default is
     defined in the target class, then that default value for that attribute is
@@ -162,17 +159,17 @@ def clone_to_mini[TMini: _AnyMini](
         >>>
         ```
 
-        Cloning a channel clones its sensor and station as well:
+        Cloning a sensor clones its station as well:
 
         ```python
-        >>> from pysmo import MiniChannel, MiniSensor
+        >>> from pysmo import MiniSensor, MiniStation
         >>> sac = SAC.from_file("example.sac")
-        >>> mini_channel = clone_to_mini(MiniChannel, sac.channel)
-        >>> isinstance(mini_channel.sensor, MiniSensor)
+        >>> mini_sensor = clone_to_mini(MiniSensor, sac.sensor)
+        >>> isinstance(mini_sensor.station, MiniStation)
         True
-        >>> mini_channel.sensor.station.name = "COLA"
-        >>> sac.station.name
-        'ANMO'
+        >>> mini_sensor.station.elevation = 0.0
+        >>> sac.station.elevation == 0.0
+        False
         >>>
         ```
 
@@ -199,8 +196,5 @@ def clone_to_mini[TMini: _AnyMini](
         if attr.name in update:
             clone_dict[attr.name] = update[attr.name]
         elif hasattr(source, attr.name):
-            value = getattr(source, attr.name)
-            if attr.metadata.get("code") and isinstance(value, str):
-                value = value.strip()
-            clone_dict[attr.name] = _clone_value(attr.type, value)
+            clone_dict[attr.name] = _clone_value(attr.type, getattr(source, attr.name))
     return mini_cls(**clone_dict)

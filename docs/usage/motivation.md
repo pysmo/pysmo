@@ -91,9 +91,9 @@ seismograms have *in common*. The approach:
 Data can then be stored and used in any way, and code annotated with pysmo types
 stays reusable.
 
-Not every pysmo type has this origin. [`Seismogram`][pysmo.Seismogram] is the
-clearest case of it; for the other reasons a type may exist, see
-["Why does this type exist?"](types.md#why-does-this-type-exist) on the types
+[`Seismogram`][pysmo.Seismogram] is the clearest case of this origin. Not every
+pysmo type has it; see
+["What should become a type?"](types.md#what-should-become-a-type) on the types
 page.
 
 ## Code writing experience

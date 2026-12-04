@@ -1,15 +1,24 @@
 import pytest
 
 from pysmo import MiniSensor, MiniStation
+from pysmo.lib.identities import SensorIdentity, StationIdentity
 
 
 @pytest.fixture()
 def station() -> MiniStation:
     return MiniStation(
-        network="IU", name="ANMO", latitude=34.9459, longitude=-106.4572, elevation=1820
+        identity=StationIdentity(network_code="IU", code="ANMO"),
+        latitude=34.9459,
+        longitude=-106.4572,
+        elevation=1820,
     )
 
 
 @pytest.fixture()
 def sensor(station: MiniStation) -> MiniSensor:
-    return MiniSensor(location="00", station=station, latitude=34.95, longitude=-106.46)
+    return MiniSensor(
+        identity=SensorIdentity(station=station.identity, code="00"),
+        station=station,
+        latitude=34.95,
+        longitude=-106.46,
+    )

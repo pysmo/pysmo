@@ -10,9 +10,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pysmo import ChannelCode, MiniChannel, MiniSeismogram, Seismogram
+from pysmo import MiniSeismogram, MiniSensor, Seismogram
 from pysmo.classes import GeoCsvSeismogram
 from pysmo.functions import clone_to_mini, seismogram_to_json
+from pysmo.lib.identities import ChannelIdentity
 from pysmo.tools.iccs import MiniIccsSeismogram
 from pysmo.tools.project import (
     FetchContext,
@@ -20,6 +21,7 @@ from pysmo.tools.project import (
     PysmoProject,
     TransformCache,
 )
+from tests._identities import mini_sensor
 
 type Ctx = FetchContext[Any, Any]
 type Cache = TransformCache[Any, Any, Any]
@@ -86,15 +88,8 @@ def _reset_calls() -> None:
 
 
 @pytest.fixture()
-def channel() -> MiniChannel:
-    return MiniChannel.from_codes(
-        network="IU",
-        name="ANMO",
-        location="00",
-        channel="BHZ",
-        latitude=34.9459,
-        longitude=-106.4571,
-    )
+def sensor() -> MiniSensor:
+    return mini_sensor("IU", "ANMO", "00", latitude=34.9459, longitude=-106.4571)
 
 
 @pytest.fixture()
@@ -107,9 +102,10 @@ def raw() -> MiniSeismogram:
 
 
 @pytest.fixture()
-def context(channel: MiniChannel) -> Ctx:
-    entry: ProjectEntry[MiniChannel, Any] = ProjectEntry(
-        channel=channel,
+def context(sensor: MiniSensor) -> Ctx:
+    entry: ProjectEntry[MiniSensor, Any] = ProjectEntry(
+        sensor=sensor,
+        channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
         starttime=pd.Timestamp("2010-02-27T06:40:00Z"),
         endtime=pd.Timestamp("2010-02-27T06:50:00Z"),
     )
@@ -270,20 +266,21 @@ class TestRoundTrip:
 
 class TestPysmoProjectIntegration:
     def test_checksum_still_recorded_on_transform_cache_hit(
-        self, tmp_path: Path, channel: MiniChannel
+        self, tmp_path: Path, sensor: MiniSensor
     ) -> None:
         fetch_calls: list[int] = []
 
         def spy_fetch(
-            c: ChannelCode, t0: pd.Timestamp, t1: pd.Timestamp
+            c: ChannelIdentity, t0: pd.Timestamp, t1: pd.Timestamp
         ) -> MiniSeismogram:
             fetch_calls.append(1)
             return MiniSeismogram(
                 begin_time=t0, delta=pd.Timedelta(seconds=1), data=[1.0, 2.0, 3.0]
             )
 
-        entry: ProjectEntry[MiniChannel, Any] = ProjectEntry(
-            channel=channel,
+        entry: ProjectEntry[MiniSensor, Any] = ProjectEntry(
+            sensor=sensor,
+            channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
             starttime=pd.Timestamp("2020-01-01T00:00:00Z"),
             endtime=pd.Timestamp("2020-01-01T00:10:00Z"),
         )
@@ -295,9 +292,9 @@ class TestPysmoProjectIntegration:
         )
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            project.get(entry.identity)
+            project.get(entry.digest)
             project.clear_cache()  # force the second call past the in-memory cache
-            project.get(entry.identity)
+            project.get(entry.digest)
 
         assert fetch_calls == [1, 1]  # fetch still runs on the transform-cache hit
         assert entry.checksum is not None
@@ -314,7 +311,7 @@ class TestPysmoProjectIntegration:
             ),
         )
         # Storage config (path, max_bytes, wal) does not change what a call
-        # returns, so it is excluded from the wrapper's identity.
+        # returns, so it is excluded from the wrapper's digest.
         relocated_and_capped = PysmoProject(
             entries=[],
             seismogram_transform=TransformCache(

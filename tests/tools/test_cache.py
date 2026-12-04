@@ -8,12 +8,13 @@ import zlib
 from collections.abc import Callable
 from pathlib import Path
 
+import attrs
 import pandas as pd
 import pytest
-from attrs import define
 
-from pysmo import ChannelCode, MiniChannel, MiniChannelCode, MiniSeismogram, Seismogram
+from pysmo import MiniSeismogram, Seismogram
 from pysmo.classes import SAC
+from pysmo.lib.identities import ChannelIdentity
 from pysmo.tools.cache import (
     _CREATE_CACHE_INSERT_TRIGGER,
     BlobCache,
@@ -21,6 +22,7 @@ from pysmo.tools.cache import (
     _fetch_key,
 )
 from pysmo.tools.web import fetch_sac
+from tests._identities import channel_identity
 
 RAW_BYTES = b"1.0,2.0,3.0"
 
@@ -34,12 +36,10 @@ FETCH_CALLS: list[tuple[str, str, pd.Timestamp, pd.Timestamp]] = []
 
 
 def fake_fetch_raw(
-    *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    *, channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> bytes:
     """Module-level (not a closure) stand-in for a raw fetch function."""
-    FETCH_CALLS.append(
-        (channel.channel, channel.sensor.station.name, starttime, endtime)
-    )
+    FETCH_CALLS.append((channel.code, channel.sensor.station.code, starttime, endtime))
     return RAW_BYTES
 
 
@@ -58,15 +58,8 @@ def _reset_fetch_calls() -> None:
 
 
 @pytest.fixture()
-def channel() -> MiniChannel:
-    return MiniChannel.from_codes(
-        network="IU",
-        name="ANMO",
-        location="00",
-        channel="LHZ",
-        latitude=34.945981,
-        longitude=-106.457133,
-    )
+def channel() -> ChannelIdentity:
+    return channel_identity("IU", "ANMO", "00", "LHZ")
 
 
 @pytest.fixture()
@@ -368,7 +361,7 @@ class TestFetchCache:
     def test_miss_then_hit(
         self,
         cache: FetchCache,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
@@ -381,11 +374,11 @@ class TestFetchCache:
     def test_distinct_channel_and_window_both_fetched(
         self,
         cache: FetchCache,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
-        other_channel = MiniChannel(channel="LHN", sensor=channel.sensor)
+        other_channel = attrs.evolve(channel, code="LHN")
         cache(channel, starttime, endtime)
         cache(other_channel, starttime, endtime)
         cache(channel, starttime, endtime + pd.Timedelta(minutes=1))
@@ -394,9 +387,7 @@ class TestFetchCache:
 
     def test_fetch_key_format_is_stable(self) -> None:
         # Changing this format orphans every row in existing cache files.
-        channel = MiniChannelCode.from_codes(
-            network="IU", name="ANMO", location="--", channel="LHZ"
-        )
+        channel = channel_identity("IU", "ANMO", "--", "LHZ")
         key = _fetch_key(
             channel,
             pd.Timestamp("2010-02-27T06:44:00Z"),
@@ -422,37 +413,15 @@ class TestFetchCache:
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
-        # Raw reader codes (past the Mini classes' validation, hence a duck
-        # type) must key to the same row as the normalised form.
-        @define
-        class DuckStationCode:
-            network: str
-            name: str
-
-        @define
-        class DuckSensorCode:
-            location: str
-            station: DuckStationCode
-
-        @define
-        class DuckChannelCode:
-            channel: str
-            sensor: DuckSensorCode
-
-        def duck(codes: tuple[str, str, str, str]) -> DuckChannelCode:
-            network, name, location, code = codes
-            station = DuckStationCode(network=network, name=name)
-            sensor = DuckSensorCode(location=location, station=station)
-            return DuckChannelCode(channel=code, sensor=sensor)
-
-        assert _fetch_key(duck(padded), starttime, endtime) == _fetch_key(
-            duck(trimmed), starttime, endtime
+        # Codes as a file writes them key to the same row as the normalised form.
+        assert _fetch_key(channel_identity(*padded), starttime, endtime) == _fetch_key(
+            channel_identity(*trimmed), starttime, endtime
         )
 
     def test_parse_runs_on_both_hit_and_miss(
         self,
         tmp_path: Path,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
@@ -475,7 +444,7 @@ class TestFetchCache:
     def test_parse_returning_sac_seismogram_works_every_call(
         self,
         tmp_path: Path,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
         reference_event_assets: dict[str, Path],
@@ -498,7 +467,7 @@ class TestFetchCache:
     def test_reads_legacy_sqlite_archive_database(
         self,
         tmp_path: Path,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
@@ -536,9 +505,7 @@ class TestFetchCache:
         conn.commit()
         conn.close()
 
-        channel = MiniChannelCode.from_codes(
-            network="IU", name="ANMO", location="--", channel="LHZ"
-        )
+        channel = channel_identity("IU", "ANMO", "", "LHZ")
         starttime = pd.Timestamp("2010-02-27T06:44:00Z")
         endtime = pd.Timestamp("2010-02-27T06:54:00Z")
         cache = FetchCache(path=path, fetch_raw=fake_fetch_raw, parse=fake_parse)
@@ -549,7 +516,7 @@ class TestFetchCache:
     def test_pickling_rebuilds_inner_engine(
         self,
         tmp_path: Path,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
@@ -576,7 +543,7 @@ class TestFetchCache:
     def test_evicted_entry_refetched(
         self,
         tmp_path: Path,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
     ) -> None:
         probe = FetchCache(
@@ -610,7 +577,7 @@ class TestFetchCache:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
@@ -639,14 +606,14 @@ class TestFetchCache:
     def test_empty_response_is_not_cached(
         self,
         tmp_path: Path,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
         responses = [b"", b"", RAW_BYTES]
         fetch_calls: list[int] = []
 
-        def flaky_fetch(*, channel: ChannelCode, **_: object) -> bytes:
+        def flaky_fetch(*, channel: ChannelIdentity, **_: object) -> bytes:
             fetch_calls.append(1)
             return responses.pop(0)
 
@@ -663,13 +630,13 @@ class TestFetchCache:
     def test_unparseable_response_is_not_cached(
         self,
         tmp_path: Path,
-        channel: MiniChannel,
+        channel: ChannelIdentity,
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
         responses = [b"garbage", RAW_BYTES]
 
-        def flaky_fetch(*, channel: ChannelCode, **_: object) -> bytes:
+        def flaky_fetch(*, channel: ChannelIdentity, **_: object) -> bytes:
             return responses.pop(0)
 
         cache = FetchCache(
@@ -684,7 +651,7 @@ class TestFetchCache:
 def test_fetch_mseed_pairing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    channel: MiniChannel,
+    channel: ChannelIdentity,
     reference_event_assets: dict[str, Path],
 ) -> None:
     """The recommended reproducible-fetch pairing for PysmoProject's default format."""
@@ -716,7 +683,7 @@ def test_fetch_mseed_pairing(
 
 
 @pytest.mark.real_web_request
-def test_fetch_sac_pairing_live(tmp_path: Path, channel: MiniChannel) -> None:
+def test_fetch_sac_pairing_live(tmp_path: Path, channel: ChannelIdentity) -> None:
     def parse_sac_zip(raw: bytes) -> Seismogram:
         return SAC.from_zip(raw).seismogram
 

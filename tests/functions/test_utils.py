@@ -1,19 +1,19 @@
 from datetime import UTC
 
+import attrs
 import numpy.testing as npt
 import pandas as pd
 import pytest
 
 from pysmo import (
-    MiniChannel,
     MiniResponseStage,
     MiniSeismogram,
     MiniSensor,
     MiniStagedResponse,
     MiniStation,
-    channel_key,
 )
 from pysmo.classes import SAC
+from tests._identities import mini_sensor
 
 
 class TestUtilsFunctions:
@@ -74,14 +74,13 @@ class TestUtilsFunctions:
     def test_clone_to_mini_clones_nested_types(self, sac_instance: SAC) -> None:
         from pysmo.functions import clone_to_mini
 
-        channel = clone_to_mini(MiniChannel, sac_instance.channel)
-        assert isinstance(channel.sensor, MiniSensor)
-        assert isinstance(channel.sensor.station, MiniStation)
-        assert channel_key(channel) == channel_key(sac_instance.channel)
-        channel.sensor.station.name = "COLA"
-        assert sac_instance.station.name == "ANMO"
+        sensor = clone_to_mini(MiniSensor, sac_instance.sensor)
+        assert isinstance(sensor.station, MiniStation)
+        assert sensor.identity == sac_instance.sensor.identity
+        sensor.station.elevation = 0.0
+        assert sac_instance.station.elevation != 0.0
 
-    def test_clone_to_mini_strips_padded_codes(self) -> None:
+    def test_clone_to_mini_keeps_normalised_identities(self) -> None:
         from pysmo.classes import StationXML
         from pysmo.functions import clone_to_mini
 
@@ -98,26 +97,20 @@ class TestUtilsFunctions:
 </FDSNStationXML>
 """
         epoch = StationXML.from_bytes(xml)
-        channel = clone_to_mini(MiniChannel, epoch)
-        assert channel.channel == "BHZ"
-        assert channel.sensor.location == "--"
-        assert channel.sensor.station.network == "IU"
-        assert channel.sensor.station.name == "ANMO"
-        assert channel_key(channel) == channel_key(epoch)
+        sensor = clone_to_mini(MiniSensor, epoch.sensor)
+        assert str(sensor.identity) == "IU.ANMO."
+        assert sensor.station.identity == sensor.identity.station
 
     def test_mini_to_mini_round_trip(self) -> None:
         from pysmo.functions import clone_to_mini, copy_from_mini
 
-        station = MiniStation(network="IU", name="ANMO", latitude=1, longitude=2)
-        sensor = MiniSensor(
-            location="00", station=station, latitude=5, longitude=6, depth=10
-        )
+        sensor = mini_sensor("IU", "ANMO", "00", latitude=5, longitude=6)
+        sensor.depth = 10
         clone = clone_to_mini(MiniSensor, sensor)
         assert clone == sensor
-        assert clone.station is not station
+        assert clone.station is not sensor.station
 
-        other = MiniStation(network="IU", name="COLA", latitude=7, longitude=8)
-        target = MiniSensor(location="10", station=other, latitude=9, longitude=9)
+        target = mini_sensor("IU", "COLA", "10", latitude=9, longitude=9)
         copy_from_mini(sensor, target)
         assert target == sensor
 
@@ -163,14 +156,12 @@ class TestUtilsFunctions:
     def test_copy_from_mini_copies_into_nested_objects(self, sac_instance: SAC) -> None:
         from pysmo.functions import clone_to_mini, copy_from_mini
 
-        channel = clone_to_mini(MiniChannel, sac_instance.channel)
-        channel.channel = "BHN"
-        channel.sensor.location = "10"
+        sensor = clone_to_mini(MiniSensor, sac_instance.sensor)
+        sensor.identity = attrs.evolve(sensor.identity, code="10")
         # SAC sensor and station share one location, and the sensor is written last.
-        channel.sensor.latitude = 12.5
-        sensor_view = sac_instance.sensor
-        copy_from_mini(channel, sac_instance.channel)
-        assert sac_instance.channel.sensor is sensor_view
-        assert sac_instance.native.kcmpnm == "BHN"
+        sensor.latitude = 12.5
+        station_view = sac_instance.station
+        copy_from_mini(sensor, sac_instance.sensor)
+        assert sac_instance.sensor.station is station_view
         assert sac_instance.native.khole == "10"
         assert sac_instance.native.stla == 12.5

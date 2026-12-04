@@ -6,7 +6,7 @@ from typing import Any, cast
 
 from attrs import define, field, validators
 
-from pysmo import Channel, Event, Seismogram
+from pysmo import Event, Seismogram, Sensor
 from pysmo._utils import attrs_getstate, attrs_setstate
 from pysmo.functions import (
     seismogram_checksum,
@@ -18,7 +18,7 @@ from pysmo.lib.converters import to_utc_timestamp
 from pysmo.tools.cache import BlobCache
 from pysmo.typing import PositiveInt
 
-from ._identity import callable_identity
+from ._digest import callable_digest
 from ._types import FetchContext, SeismogramTransform
 
 __all__ = ["TransformCache"]
@@ -30,7 +30,7 @@ JSON-document cache cannot be opened on each other's files."""
 
 
 @define(kw_only=True)
-class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
+class TransformCache[TSensor: Sensor, TEvent: Event, TSeismogram]:
     """Caches a `seismogram_transform`'s output, and its secondary fetches, on disk.
 
     A [`SeismogramTransform`][pysmo.tools.project.SeismogramTransform] for
@@ -45,9 +45,9 @@ class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
     waveform but says nothing about a transform's own network calls.
 
     The cache key folds in every part of the fetch the wrapped transform can
-    observe: the entry's identity, the resolved window and its reference
+    observe: the entry's digest, the resolved window and its reference
     time, the wrapped transform's configuration
-    ([`callable_identity`][pysmo.tools.project.callable_identity]), and a
+    ([`callable_digest`][pysmo.tools.project.callable_digest]), and a
     [`seismogram_checksum`][pysmo.functions.seismogram_checksum] of the
     transform's input seismogram. A change to any of them mints a new key with
     no explicit purge; an evicted or drifted input drains naturally. Every
@@ -69,8 +69,14 @@ class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
         >>> import pandas as pd
         >>> from pathlib import Path
         >>> import tempfile
-        >>> from pysmo import MiniChannel, MiniEvent, MiniSeismogram, Seismogram
+        >>> from pysmo import MiniEvent, MiniSeismogram, MiniSensor, MiniStation
+        >>> from pysmo import Seismogram
         >>> from pysmo.functions import clone_to_mini
+        >>> from pysmo.lib.identities import (
+        ...     ChannelIdentity,
+        ...     SensorIdentity,
+        ...     StationIdentity,
+        ... )
         >>> from pysmo.tools.project import FetchContext, ProjectEntry
         >>> from pysmo.tools.project import TransformCache
         >>>
@@ -79,15 +85,23 @@ class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
         ...     calls.append(1)
         ...     return clone_to_mini(MiniSeismogram, seismogram)
         ...
-        >>> channel = MiniChannel.from_codes(
-        ...     network="IU", name="ANMO", location="00", channel="BHZ",
+        >>> station = MiniStation(
+        ...     identity=StationIdentity(network_code="IU", code="ANMO"),
         ...     latitude=34.9, longitude=-106.5,
+        ... )
+        >>> sensor = MiniSensor(
+        ...     identity=SensorIdentity(station=station.identity, code="00"),
+        ...     station=station, latitude=34.9, longitude=-106.5,
         ... )
         >>> event = MiniEvent(
         ...     latitude=-36.1, longitude=-72.9, depth=22900.0,
         ...     time=pd.Timestamp("2010-02-27T06:34:11Z"),
         ... )
-        >>> entry = ProjectEntry(channel=channel, event=event)
+        >>> entry = ProjectEntry(
+        ...     sensor=sensor,
+        ...     channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+        ...     event=event,
+        ... )
         >>> context = FetchContext(
         ...     entry=entry,
         ...     starttime=pd.Timestamp("2010-02-27T06:40:00Z"),
@@ -112,16 +126,16 @@ class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
         ```
     """
 
-    path: Path = field(converter=Path, metadata={"identity": False})
+    path: Path = field(converter=Path, metadata={"digest": False})
     """Location of the SQLite database file.
 
     The file itself is created on first use; its *parent directory* must
     already exist, checked at construction time. Not part of the wrapper's
-    [`callable_identity`][pysmo.tools.project.callable_identity]: moving the
+    [`callable_digest`][pysmo.tools.project.callable_digest]: moving the
     cache file does not change what a call returns.
     """
 
-    transform: SeismogramTransform[TChannel, TEvent, TSeismogram]
+    transform: SeismogramTransform[TSensor, TEvent, TSeismogram]
     """The wrapped transform, run only on a cache miss.
 
     Must be picklable: a top-level function, or an attrs instance with only
@@ -129,14 +143,14 @@ class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
     constraint on `seismogram_transform` itself.
     """
 
-    wal: bool = field(default=False, metadata={"identity": False})
+    wal: bool = field(default=False, metadata={"digest": False})
     """Enable WAL mode (local disk only; see
     [`BlobCache`][pysmo.tools.cache.BlobCache])."""
 
     max_bytes: PositiveInt | None = field(
         default=None,
         validator=validators.optional(validators.gt(0)),
-        metadata={"identity": False},
+        metadata={"digest": False},
     )
     """Maximum total size of compressed data stored, in bytes; `None` for
     unlimited. See [`BlobCache.max_bytes`][pysmo.tools.cache.BlobCache]."""
@@ -151,7 +165,7 @@ class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
     [`MiniSeismogram`][pysmo.MiniSeismogram]."""
 
     trusted_modules: tuple[str, ...] = field(
-        default=("pysmo",), metadata={"identity": False}
+        default=("pysmo",), metadata={"digest": False}
     )
     """Top-level packages a cached result's type may be imported from when it
     is rebuilt on a hit. The pysmo value objects
@@ -189,7 +203,7 @@ class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
         self._cache.close()
 
     def __call__(
-        self, seismogram: Seismogram, context: FetchContext[TChannel, TEvent]
+        self, seismogram: Seismogram, context: FetchContext[TSensor, TEvent]
     ) -> TSeismogram:
         """Return the transformed result for this fetch, from cache when possible.
 
@@ -203,13 +217,13 @@ class TransformCache[TChannel: Channel, TEvent: Event, TSeismogram]:
         """
         key = json.dumps(
             [
-                context.entry.identity,
+                context.entry.digest,
                 to_utc_timestamp(context.starttime).isoformat(),
                 to_utc_timestamp(context.endtime).isoformat(),
                 None
                 if context.reference is None
                 else to_utc_timestamp(context.reference).isoformat(),
-                callable_identity(self.transform),
+                callable_digest(self.transform),
                 seismogram_checksum(seismogram),
             ]
         )

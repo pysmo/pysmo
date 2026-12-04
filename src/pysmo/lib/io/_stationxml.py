@@ -6,8 +6,9 @@ one uninterpreted `_RawStationEpoch` per `<Channel>` epoch (or per
 `<Station>` for a channel-less `level=station` document): the codes, the
 channel's and the station's location and elevation, the channel's depth, the
 validity window, and (when the document carried one) the instrument
-`_RawResponse`. Interpretation into a [`Channel`][pysmo.Channel]-compatible
-object with a nested response happens one layer up, in
+`_RawResponse`. Interpretation into an object with a
+[`Sensor`][pysmo.Sensor], a channel identity, and a nested response happens one
+layer up, in
 [`pysmo.classes.StationXML`][].
 """
 

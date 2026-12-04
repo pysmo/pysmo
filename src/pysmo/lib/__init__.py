@@ -1,1 +1,1 @@
-"""Internal utilities, converters, validators, defaults, and I/O used by pysmo."""
+"""Supporting modules for pysmo and for code that works with it."""

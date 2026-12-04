@@ -196,7 +196,7 @@ does exactly this.
 
 Some data are simply not in the class. An ObsPy `Trace`, for example, carries no
 station or sensor location, so no adapter can make it satisfy
-[`Channel`][pysmo.Channel]. An aliasing property or helper class can rename and
+[`Sensor`][pysmo.Sensor]. An aliasing property or helper class can rename and
 convert what is there; it cannot invent what is missing. In that case the type
 is the wrong fit for that class, and the missing data have to come from
 somewhere else.
@@ -219,8 +219,8 @@ a `pandas.Timestamp` in UTC).
 [`SacIO`][pysmo.lib.io.SacIO] instance
 ([`SAC.native`][pysmo.classes.SAC.native]) rather than inheriting from it, and
 adds helper-class attributes ([`station`][pysmo.classes.SAC.station]/
-[`sensor`][pysmo.classes.SAC.sensor]/[`channel`][pysmo.classes.SAC.channel]/
-[`event`][pysmo.classes.SAC.event]/[`seismogram`][pysmo.classes.SAC.seismogram]/
+[`sensor`][pysmo.classes.SAC.sensor]/[`event`][pysmo.classes.SAC.event]/
+[`seismogram`][pysmo.classes.SAC.seismogram]/
 [`timestamps`][pysmo.classes.SAC.timestamps]) that read from and write to it.
 Only a small, deliberately curated surface (file I/O) is forwarded onto `SAC`
 directly; seismogram data and sampling interval are reached via
@@ -237,14 +237,14 @@ objects:
 >>> def begin_year(seismogram: Seismogram) -> int:
 ...     return seismogram.begin_time.year
 ...
->>> def station_id(station: Station) -> str:
-...     return f"{station.network}.{station.name}"
+>>> def station_label(station: Station) -> str:
+...     return str(station.identity)
 ...
 >>> def origin_year(event: Event) -> int:
 ...     return event.time.year
 ...
 >>> sac = SAC.from_file("example.sac")
->>> begin_year(sac.seismogram), station_id(sac.station), origin_year(sac.event)
+>>> begin_year(sac.seismogram), station_label(sac.station), origin_year(sac.event)
 (2010, 'IU.ANMO', 2010)
 >>>
 ```
@@ -304,9 +304,9 @@ call that takes a `Seismogram` works on `trace_seis` directly, including the
 ones that mutate in place, like `detrend` above. Note what this adapter does
 *not* attempt: `Trace.stats` has no latitude/longitude (that lives in ObsPy's
 separate `Inventory` hierarchy, not on `Trace` itself), so `TraceSeismogram`
-only ever satisfies `Seismogram`, never [`Channel`][pysmo.Channel]. Supply
-channel/event metadata separately, the same way
-[`GeoCsvSeismogram.fetch()`][pysmo.classes.GeoCsvSeismogram.fetch] does.
+only ever satisfies `Seismogram`, never [`Sensor`][pysmo.Sensor]. Sensor and
+event metadata come from a separate source, as they do for
+[`GeoCsvSeismogram`][pysmo.classes.GeoCsvSeismogram].
 
 !!! tip "Method vs function"
 
@@ -330,35 +330,31 @@ channel/event metadata separately, the same way
 
 The adapter patterns above are all about *conformance*: does this class speak a
 pysmo type? That is a question for the type checker, not for [`isinstance`][].
-One related task needs a different tool. At runtime, a collection holds a mix of
-objects and two shapes need different treatment. Some channel objects might
-carry the location of their sensor (satisfying [`Channel`][pysmo.Channel]) while
-others carry only codes (satisfying [`ChannelCode`][pysmo.ChannelCode] but not
-`Channel`, as a seismogram read straight from miniSEED does), and the code needs
-to branch on which it has.
+One related task needs a different tool: branching at runtime on what an object
+provides. A list of [`Location`][pysmo.Location] objects to show on a map, for
+example, may include earthquakes that also satisfy [`Event`][pysmo.Event] and
+are labelled with their origin time.
 
-Write that branch as a [`TypeIs`][typing.TypeIs] guard. It narrows the type for
+That branch is best written as a [`TypeIs`][typing.TypeIs] guard. It narrows the type for
 the type checker in both branches, and names exactly what is being checked:
 
 ```python
+>>> import pandas as pd
 >>> from typing import TypeIs
->>> from pysmo import Channel, ChannelCode, MiniChannel, MiniChannelCode
+>>> from pysmo import Event, Location, MiniEvent, MiniLocation
 >>>
->>> def has_location(channel: ChannelCode) -> TypeIs[Channel]:
-...     sensor = channel.sensor
-...     return hasattr(sensor, "latitude") and hasattr(sensor, "longitude")
+>>> def is_event(location: Location) -> TypeIs[Event]:
+...     return hasattr(location, "depth") and hasattr(location, "time")
 ...
->>> channels: list[ChannelCode] = [
-...     MiniChannel.from_codes(
-...         network="IU", name="ANMO", location="00", channel="BHZ",
-...         latitude=34.95, longitude=-106.46,
+>>> locations: list[Location] = [
+...     MiniEvent(
+...         latitude=-36.12, longitude=-72.90, depth=22900.0,
+...         time=pd.Timestamp("2010-02-27T06:34:11Z"),
 ...     ),
-...     MiniChannelCode.from_codes(
-...         network="IU", name="COLA", location="00", channel="BHZ"
-...     ),
+...     MiniLocation(latitude=34.95, longitude=-106.46),
 ... ]
->>> [c.sensor.station.name for c in channels if has_location(c)]
-['ANMO']
+>>> [loc.time.year for loc in locations if is_event(loc)]
+[2010]
 >>>
 ```
 

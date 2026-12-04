@@ -1,4 +1,4 @@
-"""Precision constants, normalisation, canonical serialisation, and digests for project entry identity."""
+"""Precision constants, normalisation, canonical serialisation, and project entry digests."""
 
 from __future__ import annotations
 
@@ -11,16 +11,17 @@ from typing import TYPE_CHECKING, Any
 import attrs
 import pandas as pd
 
-from pysmo import ChannelCode, Event, channel_key
+from pysmo import Event
+from pysmo.lib.identities import ChannelIdentity
 
 if TYPE_CHECKING:
     from typing import Protocol
 
-    class _IdentityEntry(Protocol):
-        """The `ProjectEntry` attributes `entry_identity` reads."""
+    class _DigestEntry(Protocol):
+        """The `ProjectEntry` attributes `entry_digest` reads."""
 
         @property
-        def channel(self) -> ChannelCode: ...
+        def channel(self) -> ChannelIdentity: ...
         @property
         def event(self) -> Event | None: ...
         @property
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
         @property
         def endtime(self) -> pd.Timestamp | None: ...
 
-    class _IdentityProject(Protocol):
+    class _DigestProject(Protocol):
         """The `PysmoProject` attributes `resolution_context_digest` reads."""
 
         @property
@@ -37,13 +38,13 @@ if TYPE_CHECKING:
         def seismogram_transform(self) -> Any: ...
 
 
-_IDENTITY_SCHEMA = "v2"
+_DIGEST_SCHEMA = "v2"
 _LATLON_DP = 4  # ~11 m at the equator
 _DEPTH_QUANTUM_M = 100.0  # nearest 0.1 km
 
 
-class UnknownEntryIdentity(KeyError):
-    """Raised when an entry with the requested identity is not found in the project.
+class UnknownEntryDigest(KeyError):
+    """Raised when an entry with the requested digest is not found in the project.
 
     Subclasses `KeyError`, which
     [`PysmoProject.seismogram`][pysmo.tools.project.PysmoProject.seismogram]
@@ -51,9 +52,9 @@ class UnknownEntryIdentity(KeyError):
     (or `except LookupError`) catches both lookups.
     """
 
-    def __init__(self, identity: str) -> None:
-        super().__init__(f"No entry with identity {identity!r}.")
-        self.identity = identity
+    def __init__(self, digest: str) -> None:
+        super().__init__(f"No entry with digest {digest!r}.")
+        self.digest = digest
 
     def __str__(self) -> str:
         return str(self.args[0])
@@ -64,10 +65,15 @@ def _no_negative_zero(x: float) -> float:
     return x or 0.0
 
 
-def _normalise_channel(channel: ChannelCode) -> dict[str, str]:
-    """Channel codes, normalised by `channel_key`."""
-    network, name, location, code = channel_key(channel)
-    return {"network": network, "name": name, "location": location, "channel": code}
+def _channel_codes(channel: ChannelIdentity) -> dict[str, str]:
+    """The codes of a channel identity, which are already normalised."""
+    sensor = channel.sensor
+    return {
+        "network_code": sensor.station.network_code,
+        "station_code": sensor.station.code,
+        "location_code": sensor.code,
+        "channel_code": channel.code,
+    }
 
 
 def _normalise_event(event: Event | None) -> dict[str, Any] | None:
@@ -93,7 +99,7 @@ def _normalise_event(event: Event | None) -> dict[str, Any] | None:
     }
 
 
-def _normalise_window(entry: _IdentityEntry) -> dict[str, Any] | None:
+def _normalise_window(entry: _DigestEntry) -> dict[str, Any] | None:
     """The explicit window as integer-nanosecond bounds, or `None` if unset."""
     if entry.starttime is None or entry.endtime is None:
         return None
@@ -141,43 +147,43 @@ def _prepare_json_value(val: Any) -> Any:
     )
 
 
-def entry_identity_components(entry: _IdentityEntry) -> dict[str, Any]:
+def entry_digest_components(entry: _DigestEntry) -> dict[str, Any]:
     """The normalised natural key of an entry as a nested dict, before hashing.
 
     Top-level keys are `schema`, `channel`, `event`, and `window`. `event` and
     `window` are `None` when absent.
     """
     return {
-        "schema": _IDENTITY_SCHEMA,
-        "channel": _normalise_channel(entry.channel),
+        "schema": _DIGEST_SCHEMA,
+        "channel": _channel_codes(entry.channel),
         "event": _normalise_event(entry.event),
         "window": _normalise_window(entry),
     }
 
 
-def identity_digest(components: dict[str, Any]) -> str:
-    """Hash a pre-built identity-components dict to a `'v2:'`-prefixed digest."""
+def components_digest(components: dict[str, Any]) -> str:
+    """Hash a pre-built digest-components dict to a `'v2:'`-prefixed digest."""
     digest = hashlib.sha256(_canonical(components).encode("utf-8")).hexdigest()
-    return f"{_IDENTITY_SCHEMA}:{digest}"
+    return f"{_DIGEST_SCHEMA}:{digest}"
 
 
-def entry_identity(entry: _IdentityEntry) -> str:
-    """The entry's stable identity, computed from its natural key without I/O.
+def entry_digest(entry: _DigestEntry) -> str:
+    """The entry's stable digest, computed from its natural key without I/O.
 
     The string is `'v2:'` followed by a sha256 hexdigest.
     """
-    return identity_digest(entry_identity_components(entry))
+    return components_digest(entry_digest_components(entry))
 
 
-def callable_identity(fn: Any) -> str:
-    """A stable, picklable identity string for a callable.
+def callable_digest(fn: Any) -> str:
+    """A stable, picklable digest string for a callable.
 
     Supports:
 
     - Top-level functions in importable modules.
     - `functools.partial` wrapping a supported callable.
     - `attrs` instances with picklable fields. A field carrying
-      `metadata={"identity": False}` is left out of the digest, for
+      `metadata={"digest": False}` is left out of the digest, for
       configuration that does not change what the callable returns (a
       wrapping cache's storage path, for instance).
 
@@ -185,7 +191,7 @@ def callable_identity(fn: Any) -> str:
     objects.
     """
     if isinstance(fn, functools.partial):
-        func_id = callable_identity(fn.func)
+        func_id = callable_digest(fn.func)
         args_prepared = [_prepare_json_value(arg) for arg in fn.args]
         kw_prepared = {
             k: _prepare_json_value(v) for k, v in (fn.keywords or {}).items()
@@ -197,12 +203,12 @@ def callable_identity(fn: Any) -> str:
         fields_payload: dict[str, Any] = {}
         for attribute in attrs.fields(type(fn)):
             if not attribute.init:
-                # Identity is the callable's configuration: the arguments it
+                # The digest covers the callable's configuration: the arguments it
                 # was built from. `init=False` fields (a live connection, a
                 # lock, a lazily built helper) are internal state, never
                 # config, and some are not serialisable at all.
                 continue
-            if attribute.metadata.get("identity", True) is False:
+            if attribute.metadata.get("digest", True) is False:
                 # Explicitly opted out: a field that doesn't change what the
                 # callable returns (e.g. a wrapping cache's storage location).
                 continue
@@ -213,7 +219,7 @@ def callable_identity(fn: Any) -> str:
                 # A nested callable field (e.g. a travel-time backend held as
                 # a `functools.partial`) that `_prepare_json_value` cannot
                 # reduce: digest it recursively instead.
-                fields_payload[attribute.name] = callable_identity(value)
+                fields_payload[attribute.name] = callable_digest(value)
             else:
                 fields_payload[attribute.name] = _prepare_json_value(value)
         payload = _canonical(fields_payload)
@@ -248,7 +254,7 @@ def callable_identity(fn: Any) -> str:
     )
 
 
-def resolution_context_digest(project: _IdentityProject) -> str:
+def resolution_context_digest(project: _DigestProject) -> str:
     """Digest over the project parameters that determine fetched content.
 
     Covers `window` and `seismogram_transform`. Reassigning `fetch_seismogram`
@@ -256,8 +262,8 @@ def resolution_context_digest(project: _IdentityProject) -> str:
     """
     payload = {
         "schema": "rc2",
-        "window": callable_identity(project.window),
-        "seismogram_transform": callable_identity(project.seismogram_transform),
+        "window": callable_digest(project.window),
+        "seismogram_transform": callable_digest(project.seismogram_transform),
     }
     digest = hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
     return f"rc2:{digest}"

@@ -21,12 +21,8 @@ subpackages.
 from importlib.metadata import version
 
 from ._types import (
-    Channel,
-    ChannelCode,
     Event,
     Location,
-    MiniChannel,
-    MiniChannelCode,
     MiniEvent,
     MiniLocation,
     MiniOrientation,
@@ -34,23 +30,15 @@ from ._types import (
     MiniResponseStage,
     MiniSeismogram,
     MiniSensor,
-    MiniSensorCode,
     MiniStagedResponse,
     MiniStation,
-    MiniStationCode,
     Orientation,
     Response,
     ResponseStage,
     Seismogram,
     Sensor,
-    SensorCode,
     StagedResponse,
     Station,
-    StationCode,
-    channel_key,
-    instrument_key,
-    sensor_key,
-    station_key,
 )
 from ._utils import export_module_names
 
@@ -59,11 +47,7 @@ __version__ = version("pysmo")
 type _BaseProto = (
     Seismogram
     | Station
-    | StationCode
     | Sensor
-    | SensorCode
-    | Channel
-    | ChannelCode
     | Event
     | Location
     | Orientation
@@ -74,11 +58,7 @@ type _BaseProto = (
 type _BaseMini = (
     MiniSeismogram
     | MiniStation
-    | MiniStationCode
     | MiniSensor
-    | MiniSensorCode
-    | MiniChannel
-    | MiniChannelCode
     | MiniEvent
     | MiniLocation
     | MiniOrientation
@@ -88,13 +68,17 @@ type _BaseMini = (
 )
 
 
-__all__ = [
-    "Channel",
-    "ChannelCode",
+# Order protocols first, then Mini classes (both alphabetically within their group).
+__all__ = [  # noqa: RUF022
     "Event",
     "Location",
-    "MiniChannel",
-    "MiniChannelCode",
+    "Orientation",
+    "Response",
+    "ResponseStage",
+    "Seismogram",
+    "Sensor",
+    "StagedResponse",
+    "Station",
     "MiniEvent",
     "MiniLocation",
     "MiniOrientation",
@@ -102,23 +86,8 @@ __all__ = [
     "MiniResponseStage",
     "MiniSeismogram",
     "MiniSensor",
-    "MiniSensorCode",
     "MiniStagedResponse",
     "MiniStation",
-    "MiniStationCode",
-    "Orientation",
-    "Response",
-    "ResponseStage",
-    "Seismogram",
-    "Sensor",
-    "SensorCode",
-    "StagedResponse",
-    "Station",
-    "StationCode",
-    "channel_key",
-    "instrument_key",
-    "sensor_key",
-    "station_key",
 ]
 
 

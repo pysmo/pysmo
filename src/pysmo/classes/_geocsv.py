@@ -8,12 +8,17 @@ import numpy.typing as npt
 import pandas as pd
 from attrs import cmp_using, define, field, setters, validators
 
-from pysmo import ChannelCode, channel_key
 from pysmo._types.seismogram import SeismogramEndtimeMixin
+from pysmo.exceptions import MissingValueError
 from pysmo.lib.converters import (
     to_ndarray,
     to_timedelta,
     to_utc_timestamp,
+)
+from pysmo.lib.identities import (
+    ChannelIdentity,
+    SensorIdentity,
+    StationIdentity,
 )
 from pysmo.lib.io import (
     extract_geocsv_timeseries,
@@ -64,6 +69,8 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
         >>> seismogram = GeoCsvSeismogram.from_text(text)
         >>> seismogram.sourceid
         'IU_ANMO_00_LHZ'
+        >>> str(seismogram.channel)
+        'IU.ANMO.00.LHZ'
         >>> seismogram.data
         array([-47297., -47298., -47299.])
         >>> seismogram.end_time
@@ -106,10 +113,37 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
     Stored verbatim as parsed, e.g. `IU_ANMO_00_LHZ`, with no `FDSN:` URN
     prefix, and the channel is not split into band/source/subsource. This
     differs from [`MSeed.sourceid`][pysmo.classes.MSeed.sourceid], which
-    keeps the full URN form. This is parse-time metadata: it describes the
-    GeoCSV data the instance was created from and is not updated when other
-    attributes change.
+    keeps the full URN form. Setting
+    [`channel`][pysmo.classes.GeoCsvSeismogram.channel] rebuilds it.
     """
+
+    @property
+    def channel(self) -> ChannelIdentity:
+        """SEED identity of the channel, read from `sourceid`.
+
+        Setting it rebuilds `sourceid`.
+
+        Raises:
+            MissingValueError: If `sourceid` is empty.
+            ValueError: If `sourceid` does not have the form
+                `NET_STA_LOC_CHA`.
+        """
+        if not self.sourceid:
+            raise MissingValueError("GeoCSV seismogram has no SID.")
+        parts = self.sourceid.split("_")
+        if len(parts) != 4:
+            raise ValueError(f"Cannot read a channel from SID {self.sourceid!r}.")
+        network_code, station_code, location_code, channel_code = parts
+        station = StationIdentity(network_code=network_code, code=station_code)
+        sensor = SensorIdentity(station=station, code=location_code)
+        return ChannelIdentity(sensor=sensor, code=channel_code)
+
+    @channel.setter
+    def channel(self, value: ChannelIdentity) -> None:
+        station = value.sensor.station
+        self.sourceid = (
+            f"{station.network_code}_{station.code}_{value.sensor.code}_{value.code}"
+        )
 
     @property
     def sample_count(self) -> int:
@@ -152,7 +186,11 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
 
     @classmethod
     def fetch(
-        cls, *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+        cls,
+        *,
+        channel: ChannelIdentity,
+        starttime: pd.Timestamp,
+        endtime: pd.Timestamp,
     ) -> Self:
         """Fetch and parse a seismogram from EarthScope's FDSN dataselect service.
 
@@ -163,7 +201,7 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
         here.
 
         Args:
-            channel: Codes of the channel to request.
+            channel: Channel to request.
             starttime: Start of the requested time window (UTC).
             endtime: End of the requested time window (UTC).
 
@@ -181,10 +219,18 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
             >>> import pandas as pd
-            >>> from pysmo import MiniChannelCode
             >>> from pysmo.classes import GeoCsvSeismogram
-            >>> channel = MiniChannelCode.from_codes(
-            ...     network="IU", name="ANMO", location="00", channel="LHZ"
+            >>> from pysmo.lib.identities import (
+            ...     ChannelIdentity,
+            ...     SensorIdentity,
+            ...     StationIdentity,
+            ... )
+            >>> channel = ChannelIdentity(
+            ...     sensor=SensorIdentity(
+            ...         station=StationIdentity(network_code="IU", code="ANMO"),
+            ...         code="00",
+            ...     ),
+            ...     code="LHZ",
             ... )
             >>> seismogram = GeoCsvSeismogram.fetch(
             ...     channel=channel,
@@ -203,7 +249,7 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
         if not waveform_bytes.strip():
             raise ValueError(
                 "No waveform data returned for "
-                + f"{'.'.join(channel_key(channel))} between {starttime} and "
+                + f"{channel} between {starttime} and "
                 + f"{endtime}."
             )
         return cls.from_text(waveform_bytes.decode("utf-8"))
