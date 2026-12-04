@@ -124,6 +124,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - **(lib)** Reorganise the shared attrs helper layer
 - **(iccs)** [**breaking**] Rename t0/t1 to initial_pick/refined_pick and split modules
 - Replace int | float annotations with float
+- [**breaking**] Rename identity code fields to SEED names
 
 ### 🚀 New Features
 
