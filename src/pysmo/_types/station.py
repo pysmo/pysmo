@@ -39,7 +39,7 @@ class Station(Location, Protocol):
         ...
 
     elevation: float | None
-    """Station elevation in metres."""
+    """Elevation of the local ground surface at the station in metres."""
 
 
 # --8<-- [end:station-protocol]
@@ -71,7 +71,9 @@ class Sensor(Location, Protocol):
         ...
 
     elevation: float | None
-    """Elevation in metres."""
+    """Elevation of the sensor itself in metres. The local ground surface is at
+    this elevation plus the depth.
+    """
 
     depth: float | None
     """Depth below the local ground surface in metres, positive downwards."""
@@ -125,7 +127,7 @@ class MiniStation:
         validator=validators.optional(validators.instance_of(float)),
         on_setattr=setters.pipe(setters.convert, setters.validate),
     )
-    """Station elevation in metres."""
+    """Elevation of the local ground surface at the station in metres."""
 
 
 def _identity_matches_station(
@@ -170,12 +172,14 @@ class MiniSensor:
         ...     identity=StationIdentity(network_code="IU", station_code="ANMO"),
         ...     latitude=34.9459,
         ...     longitude=-106.4572,
+        ...     elevation=1850.0,
         ... )
         >>> sensor = MiniSensor(
         ...     identity=SensorIdentity(station=station.identity, location_code="00"),
         ...     station=station,
         ...     latitude=34.9461,
         ...     longitude=-106.4570,
+        ...     elevation=1750.0,
         ...     depth=100.0,
         ... )
         >>>
@@ -214,7 +218,9 @@ class MiniSensor:
         validator=validators.optional(validators.instance_of(float)),
         on_setattr=setters.pipe(setters.convert, setters.validate),
     )
-    """Sensor elevation in metres."""
+    """Elevation of the sensor itself in metres. The local ground surface is at
+    this elevation plus the depth.
+    """
 
     depth: float | None = field(
         default=None,

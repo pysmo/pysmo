@@ -95,7 +95,9 @@ class StationXML:
 
     The sensor takes the channel's location, elevation, and depth. The
     station takes the station's location and elevation, or the channel's
-    location where the station has none.
+    location where the station has none. A channel without an elevation takes
+    the station's, which is that of the ground surface and so ignores the
+    channel's depth.
 
     A document commonly covers a channel's full history, i.e. several
     epochs. [`from_bytes`][pysmo.classes.StationXML.from_bytes] narrows to
