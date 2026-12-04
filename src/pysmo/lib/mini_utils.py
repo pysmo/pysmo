@@ -93,11 +93,9 @@ def matching_pysmo_types(obj: object) -> tuple[type[_AnyProto], ...]:
     declares. Protocols have no runtime instance relationship, so this is not
     an `isinstance` test.
 
-    Two protocols with the same member names cannot be told apart this way.
-    [`Channel`][pysmo.Channel] and [`ChannelCode`][pysmo.ChannelCode] differ
-    only in the type of `sensor`, so an object that has only codes matches
-    `Channel` too. Whether a channel's sensor has a location is therefore a
-    question for the sensor itself, e.g. `hasattr(channel.sensor, "latitude")`.
+    Members are compared by name only, not by type. A protocol whose members
+    are a subset of another's therefore matches every object of the other:
+    every [`Sensor`][pysmo.Sensor] also matches [`Station`][pysmo.Station].
 
     Args:
         obj: The object (or class) to check.

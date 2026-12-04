@@ -17,9 +17,19 @@ import numpy.typing as npt
 import pymseed
 from pymseed import DataEncoding, MS3TraceList
 
-from pysmo import ChannelCode, Seismogram, channel_key
+from pysmo import Seismogram
+from pysmo.lib.identities import ChannelIdentity
 
 from ._atomic import atomic_write
+
+
+def channel_sourceid(channel: ChannelIdentity) -> str:
+    """FDSN Source Identifier of a channel, as written to miniSEED."""
+    sensor = channel.sensor
+    return pymseed.nslc2sourceid(
+        sensor.station.network_code, sensor.station.code, sensor.code, channel.code
+    )
+
 
 __all__ = ["write_mseed"]
 
@@ -50,33 +60,31 @@ def _sample_type_for(data: npt.NDArray[Any]) -> Literal["i", "f", "d"]:
 
 
 def write_mseed(
-    segments: Sequence[tuple[ChannelCode, Seismogram]],
+    segments: Sequence[tuple[ChannelIdentity, Seismogram]],
     path: str | PathLike[str],
     *,
     sample_type: Literal["i", "f", "d"] | None = None,
 ) -> None:
     """Write one or more waveform segments to a miniSEED file.
 
-    Each `(identity, seismogram)` pair becomes one trace segment. Pairs
-    that resolve to the same FDSN Source Identifier are grouped into one
-    trace with several segments, the natural representation of a channel
-    with a data gap.
+    Each `(channel, seismogram)` pair becomes one trace segment. Pairs of
+    the same channel are grouped into one trace with several segments, the
+    natural representation of a channel with a data gap.
 
     Every segment is written with publication (quality) version 1,
-    regardless of any version an `MSeed` identity carries. Because
+    regardless of the version an [`MSeed`][pysmo.classes.MSeed] was read
+    with. Because
     [`MSeed`][pysmo.classes.MSeed] always decodes samples to `float64`, a
     file read with `MSeed` and written back defaults to the uncompressed
     `"d"` encoding even if the source used STEIM integer compression; pass
     `sample_type="i"` to compress integer-valued data.
 
     Args:
-        segments: A non-empty sequence of `(identity, seismogram)` pairs.
-            `identity` is any [`ChannelCode`][pysmo.ChannelCode] (e.g. a
-            [`MiniChannelCode`][pysmo.MiniChannelCode], an
-            [`MSeed`][pysmo.classes.MSeed], or a full
-            [`Channel`][pysmo.Channel]), and its
-            [`channel_key`][pysmo.channel_key] gives the codes written.
-            `seismogram` is any [`Seismogram`][pysmo.Seismogram].
+        segments: A non-empty sequence of `(channel, seismogram)` pairs.
+            `channel` is a
+            [`ChannelIdentity`][pysmo.lib.identities.ChannelIdentity]
+            whose codes are written, and `seismogram` is any
+            [`Seismogram`][pysmo.Seismogram].
         path: Destination file path. Written via a temporary file in the
             target's directory and an atomic replace, so a failed write
             leaves any existing file intact; that directory must be writable.
@@ -99,17 +107,26 @@ def write_mseed(
         ```python
         >>> import numpy as np
         >>> import pandas as pd
-        >>> from pysmo import MiniChannelCode, MiniSeismogram
+        >>> from pysmo import MiniSeismogram
         >>> from pysmo.lib.io import write_mseed
-        >>> identity = MiniChannelCode.from_codes(
-        ...     network="IU", name="ANMO", location="00", channel="BHZ"
+        >>> from pysmo.lib.identities import (
+        ...     ChannelIdentity,
+        ...     SensorIdentity,
+        ...     StationIdentity,
+        ... )
+        >>> channel = ChannelIdentity(
+        ...     sensor=SensorIdentity(
+        ...         station=StationIdentity(network_code="IU", code="ANMO"),
+        ...         code="00",
+        ...     ),
+        ...     code="BHZ",
         ... )
         >>> seismogram = MiniSeismogram(
         ...     begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
         ...     delta=pd.Timedelta(seconds=0.05),
         ...     data=np.arange(100.0),
         ... )
-        >>> write_mseed([(identity, seismogram)], "out.mseed")
+        >>> write_mseed([(channel, seismogram)], "out.mseed")
         >>>
         ```
     """
@@ -119,7 +136,7 @@ def write_mseed(
     tracelist = MS3TraceList()
     encodings: set[DataEncoding] = set()
 
-    for identity, seismogram in segments:
+    for channel, seismogram in segments:
         # pymseed reads a raw C buffer; materialise any non-contiguous view.
         data = np.ascontiguousarray(seismogram.data)
         resolved_type = sample_type or _sample_type_for(data)
@@ -134,7 +151,7 @@ def write_mseed(
                 stacklevel=2,
             )
         encodings.add(_SAMPLE_TYPE_TO_ENCODING[resolved_type])
-        sourceid = pymseed.nslc2sourceid(*channel_key(identity))
+        sourceid = channel_sourceid(channel)
         tracelist.add_data(
             sourceid=sourceid,
             data_samples=data,

@@ -1,21 +1,23 @@
 import pytest
 
 from pysmo import MiniStation
+from pysmo.lib.identities import StationIdentity
 
 
 class TestMiniStation:
     def test_create_instance(self) -> None:
         with pytest.raises(TypeError):
             MiniStation()  # type: ignore[call-arg]
-        station = MiniStation(network="nt", name="stat", latitude=1.1, longitude=2.2)
-        assert station.name == "stat"
+        identity = StationIdentity(network_code="nt", code="stat")
+        station = MiniStation(identity=identity, latitude=1.1, longitude=2.2)
+        assert station.identity == identity
         assert station.latitude == 1.1
         assert station.longitude == 2.2
         assert station.elevation is None
 
     def test_change_attributes(self, station: MiniStation) -> None:
-        station.network = "n2"
-        assert station.network == "n2"
+        station.identity = StationIdentity(network_code="n2", code="ANMO")
+        assert station.identity.network_code == "n2"
         with pytest.raises(ValueError):
             station.elevation = "abc"  # type: ignore[assignment]
         station.elevation = 123
@@ -33,13 +35,6 @@ class TestMiniStation:
         with pytest.raises(ValueError):
             station.longitude = 181
 
-    @pytest.mark.parametrize("field", ["network", "name"])
-    @pytest.mark.parametrize("bad", ["", " IU", "IU "])
-    def test_code_validation(self, station: MiniStation, field: str, bad: str) -> None:
-        with pytest.raises(ValueError):
-            setattr(station, field, bad)
-
-    def test_no_upper_length_limit(self, station: MiniStation) -> None:
-        station.network = "XXXXXXXX"
-        station.name = "LONGNAME"
-        assert station.network == "XXXXXXXX"
+    def test_identity_type_checked(self, station: MiniStation) -> None:
+        with pytest.raises(TypeError):
+            station.identity = ("IU", "ANMO")  # type: ignore[assignment]

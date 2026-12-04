@@ -6,18 +6,42 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 import pandas as pd
-from attrs import converters, define, field, setters
+from attrs import Attribute, converters, define, field, setters, validators
 
-from pysmo import Channel, Event
+from pysmo import Event, Sensor
 from pysmo.lib.converters import to_utc_timestamp
+from pysmo.lib.identities import ChannelIdentity
 
-from ._identity import entry_identity_components, identity_digest
+from ._digest import components_digest, entry_digest_components
 
 __all__ = ["ProjectEntry", "build_entries"]
 
 
+def _sensor_matches_channel(
+    instance: ProjectEntry[Any, Any], attribute: Attribute[Any], value: Sensor
+) -> None:
+    channel = instance.channel
+    if isinstance(channel, ChannelIdentity) and channel.sensor != value.identity:
+        raise ValueError(
+            f"ProjectEntry channel {channel} is not recorded by sensor "
+            + f"{value.identity}."
+        )
+
+
+def _channel_matches_sensor(
+    instance: ProjectEntry[Any, Any],
+    attribute: Attribute[ChannelIdentity],
+    value: ChannelIdentity,
+) -> None:
+    if value.sensor != instance.sensor.identity:
+        raise ValueError(
+            f"ProjectEntry channel {value} is not recorded by sensor "
+            + f"{instance.sensor.identity}."
+        )
+
+
 @define(kw_only=True)
-class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
+class ProjectEntry[TSensor: Sensor, TEvent: Event = Event]:
     """One channel/event selection within a `PysmoProject`.
 
     Pairs a channel with either an event (for a phase-arrival-relative
@@ -29,25 +53,30 @@ class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
 
     At least one of (`event`, an explicit `starttime`/`endtime` pair) is
     required; a lone `starttime` or `endtime`, or a `starttime` at or after
-    `endtime`, raises `ValueError` at construction.
+    `endtime`, raises `ValueError` at construction. So does a `channel` whose
+    sensor identity is not the identity of `sensor`, also when either is set
+    later. Moving an entry to another sensor therefore changes both at once,
+    with [`attrs.evolve`][].
 
-    Generic over the channel and event types it was built with, so a
+    Generic over the sensor and event types it was built with, so a
     [`PysmoProject`][pysmo.tools.project.PysmoProject] built from a list of
     entries keeps those concrete types (e.g. `project.events` comes back as
     `list[QuakeML]`, not `list[Event]`). An event-less entry leaves `TEvent`
     at its default, [`Event`][pysmo.Event]. A list mixing event-bearing and
     event-less entries has no single inferred element type, so annotate it
-    (`list[ProjectEntry[MyChannel, MyEvent]]`) or reach for
+    (`list[ProjectEntry[MySensor, MyEvent]]`) or reach for
     [`build_entries`][pysmo.tools.project.build_entries], which produces a
     homogeneous list.
     """
 
-    channel: TChannel
-    """Channel to fetch waveform data for.
+    sensor: TSensor = field(validator=_sensor_matches_channel)
+    """Sensor that records the channel, which gives the location used to
+    derive a window from `event`."""
 
-    The project identifies it by its [`channel_key`][pysmo.channel_key], so
-    two objects with the same codes are the same channel to the project.
-    """
+    channel: ChannelIdentity = field(
+        validator=[validators.instance_of(ChannelIdentity), _channel_matches_sensor]
+    )
+    """Channel to fetch waveform data for."""
 
     event: TEvent | None = None
     """Event for deriving a phase-arrival-relative window (if no explicit times)."""
@@ -72,12 +101,12 @@ class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
     Overrides `event` when set together with `starttime`.
     """
 
-    _identity_cache: tuple[dict[str, Any], str] | None = field(
+    _digest_cache: tuple[dict[str, Any], str] | None = field(
         init=False, default=None, eq=False, repr=False
     )
-    """Memoised (`identity_components`, `identity`) pair, reused only while the
-    components still compare equal. Mutating a nested `channel` or `event`
-    therefore invalidates it, as does reassigning the top-level field."""
+    """Memoised (`digest_components`, `digest`) pair, reused only while the
+    components still compare equal. Mutating a nested `event` therefore
+    invalidates it, as does reassigning a top-level field."""
 
     checksum: str | None = field(default=None)
     """Checksum of the fetched seismogram, set on first fetch; `None` until then.
@@ -101,18 +130,26 @@ class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
     """
 
     @property
-    def identity_components(self) -> dict[str, Any]:
+    def digest_components(self) -> dict[str, Any]:
         """This entry's normalised natural key as a nested dict, before hashing.
 
         Examples:
             >>> import pandas as pd
-            >>> from pysmo import MiniChannel, MiniEvent
+            >>> from pysmo import MiniEvent, MiniSensor, MiniStation
+            >>> from pysmo.lib.identities import (
+            ...     ChannelIdentity,
+            ...     SensorIdentity,
+            ...     StationIdentity,
+            ... )
             >>> from pysmo.tools.project import ProjectEntry
-            >>> channel = MiniChannel.from_codes(
-            ...     network="IU",
-            ...     name="ANMO",
-            ...     location="00",
-            ...     channel="BHZ",
+            >>> station = MiniStation(
+            ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+            ...     latitude=34.9459,
+            ...     longitude=-106.4571,
+            ... )
+            >>> sensor = MiniSensor(
+            ...     identity=SensorIdentity(station=station.identity, code="00"),
+            ...     station=station,
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
             ... )
@@ -122,18 +159,22 @@ class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
             ...     depth=22900.0,
             ...     time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
             ... )
-            >>> entry = ProjectEntry(channel=channel, event=event)
-            >>> components = entry.identity_components
+            >>> entry = ProjectEntry(
+            ...     sensor=sensor,
+            ...     channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+            ...     event=event,
+            ... )
+            >>> components = entry.digest_components
             >>> components["schema"]
             'v2'
-            >>> components["channel"]["name"]
+            >>> components["channel"]["station_code"]
             'ANMO'
         """
-        return entry_identity_components(self)
+        return entry_digest_components(self)
 
     @property
-    def identity(self) -> str:
-        """Stable identity string for this entry, computed without fetching.
+    def digest(self) -> str:
+        """Stable digest string for this entry, computed without fetching.
 
         Derived from the natural key: `'v2:'` and a sha256 hexdigest. Persisting
         it and passing it to
@@ -142,13 +183,21 @@ class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
 
         Examples:
             >>> import pandas as pd
-            >>> from pysmo import MiniChannel, MiniEvent
+            >>> from pysmo import MiniEvent, MiniSensor, MiniStation
+            >>> from pysmo.lib.identities import (
+            ...     ChannelIdentity,
+            ...     SensorIdentity,
+            ...     StationIdentity,
+            ... )
             >>> from pysmo.tools.project import ProjectEntry
-            >>> channel = MiniChannel.from_codes(
-            ...     network="IU",
-            ...     name="ANMO",
-            ...     location="00",
-            ...     channel="BHZ",
+            >>> station = MiniStation(
+            ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+            ...     latitude=34.9459,
+            ...     longitude=-106.4571,
+            ... )
+            >>> sensor = MiniSensor(
+            ...     identity=SensorIdentity(station=station.identity, code="00"),
+            ...     station=station,
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
             ... )
@@ -158,21 +207,25 @@ class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
             ...     depth=22900.0,
             ...     time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
             ... )
-            >>> entry = ProjectEntry(channel=channel, event=event)
-            >>> entry.identity.startswith("v2:")
+            >>> entry = ProjectEntry(
+            ...     sensor=sensor,
+            ...     channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+            ...     event=event,
+            ... )
+            >>> entry.digest.startswith("v2:")
             True
-            >>> len(entry.identity)
+            >>> len(entry.digest)
             67
         """
-        components = entry_identity_components(self)
-        cached = self._identity_cache
+        components = entry_digest_components(self)
+        cached = self._digest_cache
         if cached is None or cached[0] != components:
-            cached = (components, identity_digest(components))
-            object.__setattr__(self, "_identity_cache", cached)
+            cached = (components, components_digest(components))
+            object.__setattr__(self, "_digest_cache", cached)
         return cached[1]
 
     def __attrs_post_init__(self) -> None:
-        """Reject a half-specified, reversed, or (event-less) absent window."""
+        """Reject a half-specified, reversed, or absent window."""
         if (self.starttime is None) != (self.endtime is None):
             raise ValueError(
                 "ProjectEntry needs both starttime and endtime, or neither."
@@ -190,11 +243,11 @@ class ProjectEntry[TChannel: Channel, TEvent: Event = Event]:
             )
 
 
-def build_entries[TChannel: Channel, TEvent: Event](
-    channels: Iterable[TChannel],
+def build_entries[TSensor: Sensor, TEvent: Event](
+    channels: Iterable[tuple[TSensor, ChannelIdentity]],
     events: Iterable[TEvent],
-    predicate: Callable[[TChannel, TEvent], bool] | None = None,
-) -> list[ProjectEntry[TChannel, TEvent]]:
+    predicate: Callable[[TSensor, TEvent], bool] | None = None,
+) -> list[ProjectEntry[TSensor, TEvent]]:
     """Build project entries from a filtered cross product of channels and events.
 
     One [`ProjectEntry`][pysmo.tools.project.ProjectEntry] per (channel,
@@ -204,14 +257,16 @@ def build_entries[TChannel: Channel, TEvent: Event](
     narrow or transform.
 
     Args:
-        channels: The channels to pair, already narrowed.
+        channels: The channels to pair, already narrowed, each given as its
+            sensor and its identity (e.g. `(epoch.sensor, epoch.channel)` for
+            a [`StationXML`][pysmo.classes.StationXML] epoch).
         events: The events to pair, already narrowed.
-        predicate: Optional `(channel, event) -> bool` deciding which pairs
+        predicate: Optional `(sensor, event) -> bool` deciding which pairs
             become entries. Called eagerly and not stored, so a lambda or
             closure is fine. The dominant use is a distance cutoff, e.g.
-            `lambda c, e: haversine(e, c.sensor.station) <= 95.0`, which
-            measures to the station, as
-            [`PhaseWindow`][pysmo.tools.project.PhaseWindow] does.
+            `lambda s, e: haversine(e, s.station) <= 95.0`, which measures to
+            the station, as [`PhaseWindow`][pysmo.tools.project.PhaseWindow]
+            does.
 
     Returns:
         One `ProjectEntry` per surviving pair, channels-outer / events-inner.
@@ -219,8 +274,8 @@ def build_entries[TChannel: Channel, TEvent: Event](
     channels = list(channels)
     events = list(events)
     return [
-        ProjectEntry(channel=channel, event=event)
-        for channel in channels
+        ProjectEntry(sensor=sensor, channel=channel, event=event)
+        for sensor, channel in channels
         for event in events
-        if predicate is None or predicate(channel, event)
+        if predicate is None or predicate(sensor, event)
     ]

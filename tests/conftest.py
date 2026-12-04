@@ -13,7 +13,6 @@ from hypothesis.strategies import composite
 
 from pysmo import (
     Event,
-    MiniChannel,
     MiniEvent,
     MiniSeismogram,
     MiniSensor,
@@ -29,6 +28,7 @@ from pysmo.classes import (
     SacSeismogram,
     SacStation,
 )
+from pysmo.lib.identities import ChannelIdentity
 
 
 @pytest.fixture()
@@ -126,8 +126,7 @@ def sac_station(sac_instance: SAC) -> SacStation:
 @pytest.fixture()
 def mini_station(sac_station: Station) -> MiniStation:
     return MiniStation(
-        network=sac_station.network,
-        name=sac_station.name,
+        identity=sac_station.identity,
         latitude=sac_station.latitude,
         longitude=sac_station.longitude,
         elevation=sac_station.elevation,
@@ -140,15 +139,19 @@ def stations(sac_station: Station, mini_station: Station) -> tuple[Station, ...]
 
 
 @pytest.fixture()
-def mini_channel(sac_instance: SAC, mini_station: MiniStation) -> MiniChannel:
-    sensor = MiniSensor(
-        location=sac_instance.sensor.location,
+def sac_channel(sac_instance: SAC) -> ChannelIdentity:
+    return sac_instance.channel
+
+
+@pytest.fixture()
+def mini_sensor(sac_instance: SAC, mini_station: MiniStation) -> MiniSensor:
+    return MiniSensor(
+        identity=sac_instance.sensor.identity,
         station=mini_station,
         latitude=sac_instance.sensor.latitude,
         longitude=sac_instance.sensor.longitude,
         elevation=sac_instance.sensor.elevation,
     )
-    return MiniChannel(channel=sac_instance.channel.channel, sensor=sensor)
 
 
 @pytest.fixture()

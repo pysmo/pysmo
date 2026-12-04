@@ -10,21 +10,14 @@ from typing import Any, ClassVar, Literal
 import pandas as pd
 from attrs import Attribute, define, field, setters, validators
 
-from pysmo import (
-    Channel,
-    ChannelCode,
-    Event,
-    MiniSeismogram,
-    Seismogram,
-    __version__,
-    channel_key,
-)
+from pysmo import Event, MiniSeismogram, Seismogram, Sensor, __version__
 from pysmo._utils import attrs_getstate, attrs_setstate
 from pysmo.classes import MSeed
 from pysmo.functions import clone_to_mini, seismogram_checksum
+from pysmo.lib.identities import ChannelIdentity
 
+from ._digest import UnknownEntryDigest, resolution_context_digest
 from ._entry import ProjectEntry
-from ._identity import UnknownEntryIdentity, resolution_context_digest
 from ._phasewindow import PhaseWindow
 from ._types import (
     FetchContext,
@@ -38,7 +31,7 @@ __all__ = ["FetchContext", "PysmoProject"]
 
 
 def _default_fetch_seismogram(
-    channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> Seismogram:
     """Default `fetch_seismogram` implementation for `PysmoProject`.
 
@@ -48,16 +41,13 @@ def _default_fetch_seismogram(
     return MSeed.fetch(channel=channel, starttime=starttime, endtime=endtime)
 
 
-def _first_per_key[T: ChannelCode](channels: Iterable[T]) -> dict[tuple[str, ...], T]:
-    """The first channel of each `channel_key`, in first-seen order."""
-    first: dict[tuple[str, ...], T] = {}
-    for channel in channels:
-        first.setdefault(channel_key(channel), channel)
-    return first
+def _unique[T](items: Iterable[T]) -> list[T]:
+    """The distinct items, in first-seen order."""
+    return list(dict.fromkeys(items))
 
 
-def _seismogram_to_mini_seismogram[TChannel: Channel, TEvent: Event](
-    seismogram: Seismogram, context: FetchContext[TChannel, TEvent]
+def _seismogram_to_mini_seismogram[TSensor: Sensor, TEvent: Event](
+    seismogram: Seismogram, context: FetchContext[TSensor, TEvent]
 ) -> MiniSeismogram:
     """Default `seismogram_transform`: the raw downloaded trace as a `MiniSeismogram`.
 
@@ -80,13 +70,13 @@ def _on_setattr_clear_cache[T](
 
 
 type _CacheKey = str
-"""An [`entry.identity`][pysmo.tools.project.ProjectEntry.identity] string:
+"""An [`entry.digest`][pysmo.tools.project.ProjectEntry.digest] string:
 the entry's content fingerprint (channel codes, event hypocentre quantised to
-~11 m / 100 m, explicit window). Keying on identity is strategy-agnostic (it
+~11 m / 100 m, explicit window). Keying on the digest is strategy-agnostic (it
 encodes nothing about what a resolver reads) yet keeps distinct events apart,
 which a resolved-window key does not for two explicit windows that happen to
 coincide. It assumes a `WindowResolver` is a pure function of the
-identity-relevant projection of the entry: two entries whose hypocentres fall
+digest-relevant projection of the entry: two entries whose hypocentres fall
 in the same quantised bucket share a slot. True for the default
 [`PhaseWindow`][pysmo.tools.project.PhaseWindow] to well within a sample; a
 custom resolver reacting to finer geometry must not rely on the cache to tell
@@ -94,7 +84,7 @@ its outputs apart."""
 
 
 @define(kw_only=True)
-class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogram]:
+class PysmoProject[TSensor: Sensor, TEvent: Event, TSeismogram = MiniSeismogram]:
     """Declares channel/event data to fetch on demand and transform into `TSeismogram`.
 
     A `PysmoProject` holds a flat list of
@@ -108,15 +98,15 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
     An optional `name` can label the project for identification by tools
     that hold more than one project. It is free-text and carries no
     semantics: it is not a key, does not affect cache invalidation, and is
-    not part of `resolution_context_digest` or any entry identity.
+    not part of `resolution_context_digest` or any entry digest.
 
-    Generic over the channel and event types of its `entries` (matching
+    Generic over the sensor and event types of its `entries` (matching
     [`ProjectEntry`][pysmo.tools.project.ProjectEntry]'s parameter order)
     and the return type of `seismogram_transform`, all three inferred at
-    construction: `TChannel` / `TEvent` from `entries` (build them with
-    [`build_entries`][pysmo.tools.project.build_entries] from a list of, say,
-    `StationXML` and `QuakeML`, and `project.channels` / `project.events`
-    come back as `list[StationXML]` / `list[QuakeML]`), `TSeismogram` from
+    construction: `TSensor` / `TEvent` from `entries` (build them with
+    [`build_entries`][pysmo.tools.project.build_entries] from, say,
+    `StationXML` epochs and `QuakeML` events, and `project.events` comes
+    back as `list[QuakeML]`), `TSeismogram` from
     `seismogram_transform`'s return type, defaulting to
     [`MiniSeismogram`][pysmo.MiniSeismogram] when the default transform is
     used.
@@ -154,9 +144,9 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
         recomputes it with the current parameters).
     """
 
-    # v4: entries hold a `channel`, not a `station`, and identities are v2.
+    # v5: entries hold a `sensor` and a channel identity, and digests are v2.
     # There is no migration, so an older pickle is rejected.
-    _FORMAT_VERSION: ClassVar[int] = 4
+    _FORMAT_VERSION: ClassVar[int] = 5
 
     name: str | None = field(
         default=None,
@@ -168,10 +158,10 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
     projects. This is purely a label, not a key: no uniqueness is enforced,
     renaming does not invalidate the fetch cache, and it is not part of
     [`resolution_context_digest`][pysmo.tools.project.PysmoProject.resolution_context_digest]
-    or any entry identity.
+    or any entry digest.
     """
 
-    entries: list[ProjectEntry[TChannel, TEvent]] = field(
+    entries: list[ProjectEntry[TSensor, TEvent]] = field(
         factory=list, on_setattr=setters.pipe(setters.convert, _on_setattr_clear_cache)
     )
     """Channel/event/window selections making up this project.
@@ -185,7 +175,7 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
     keyed by entry content).
     """
 
-    seismogram_transform: SeismogramTransform[TChannel, TEvent, TSeismogram] = field(
+    seismogram_transform: SeismogramTransform[TSensor, TEvent, TSeismogram] = field(
         # The default returns `MiniSeismogram`, which is `TSeismogram`'s own
         # default, but mypy still can't match a concrete return against the
         # bare type parameter in the class body.
@@ -224,7 +214,7 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
     [`TransformCache`][pysmo.tools.project.TransformCache] for those.
     """
 
-    window: WindowResolver[TChannel, TEvent] = field(
+    window: WindowResolver[TSensor, TEvent] = field(
         default=PhaseWindow(),
         on_setattr=setters.pipe(setters.convert, _on_setattr_clear_cache),
     )
@@ -322,7 +312,7 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
             self._cache_generation += 1
 
     def _fetch(
-        self, entry: ProjectEntry[TChannel, TEvent], *, _stacklevel: int = 3
+        self, entry: ProjectEntry[TSensor, TEvent], *, _stacklevel: int = 3
     ) -> TSeismogram:
         """Fetch, transform, and cache the seismogram for one entry.
 
@@ -335,7 +325,7 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
 
         Returns:
             The transformed result for `entry`, from cache if an entry with
-            the same [`identity`][pysmo.tools.project.ProjectEntry.identity]
+            the same [`digest`][pysmo.tools.project.ProjectEntry.digest]
             has been fetched before.
 
         Raises:
@@ -344,7 +334,7 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
                 resolved window); or if the checksum no longer matches and
                 `on_checksum_mismatch="raise"`.
         """
-        key: _CacheKey = entry.identity
+        key: _CacheKey = entry.digest
         with self._lock:
             cached = self._cache.get(key)
             generation = self._cache_generation
@@ -396,7 +386,7 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
             and (self.on_checksum_mismatch != "ignore")
         ):
             message = (
-                f"Fetched data for {'.'.join(channel_key(entry.channel))} "
+                f"Fetched data for {entry.channel} "
                 + "no longer matches the checksum recorded when this entry was "
                 + "first fetched: the source data changed, or fetch_seismogram "
                 + "now yields the same samples in a different dtype."
@@ -411,17 +401,27 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
         return result
 
     @property
-    def channels(self) -> list[TChannel]:
+    def channels(self) -> list[ChannelIdentity]:
         """Distinct channels across all entries, in first-seen order.
 
-        Channels with the same [`channel_key`][pysmo.channel_key] count as
-        one, and the first entry's channel object is returned for them. A
-        plain `@property`, not `@cached_property`: recomputed on each access,
-        same as
+        A plain `@property`, not `@cached_property`: recomputed on each
+        access, same as
         [`ICCS.cc_seismograms`][pysmo.tools.iccs.ICCS.cc_seismograms]'s
         precedent for a no-arg derived list view in this codebase.
         """
-        return list(_first_per_key(entry.channel for entry in self.entries).values())
+        return _unique(entry.channel for entry in self.entries)
+
+    @property
+    def sensors(self) -> list[TSensor]:
+        """Distinct sensors across all entries, in first-seen order.
+
+        Sensors with the same identity count as one, and the first entry's
+        sensor object is returned for them.
+        """
+        first: dict[Any, TSensor] = {}
+        for entry in self.entries:
+            first.setdefault(entry.sensor.identity, entry.sensor)
+        return list(first.values())
 
     @property
     def events(self) -> list[TEvent]:
@@ -453,42 +453,34 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
         """
         return resolution_context_digest(self)
 
-    def events_for(self, channel: TChannel) -> list[TEvent | None]:
+    def events_for(self, channel: ChannelIdentity) -> list[TEvent | None]:
         """Events available for one channel, in first-seen order.
 
-        Entries match when their channel has the same
-        [`channel_key`][pysmo.channel_key] as `channel`. `None` appears in the
-        result if `channel` has an event-less entry. An event-less selection
-        is a first-class member of this list, not a special case to check for
-        separately.
+        `None` appears in the result if `channel` has an event-less entry. An
+        event-less selection is a first-class member of this list, not a
+        special case to check for separately.
         """
-        key = channel_key(channel)
         seen: list[TEvent | None] = []
         for entry in self.entries:
-            if channel_key(entry.channel) == key and entry.event not in seen:
+            if entry.channel == channel and entry.event not in seen:
                 seen.append(entry.event)
         return seen
 
-    def channels_for(self, event: TEvent | None) -> list[TChannel]:
+    def channels_for(self, event: TEvent | None) -> list[ChannelIdentity]:
         """Channels available for one event, in first-seen order.
 
-        Pass `None` for channels with an event-less entry. Channels count as
-        one as in [`channels`][pysmo.tools.project.PysmoProject.channels].
+        Pass `None` for channels with an event-less entry.
         """
-        channels = (e.channel for e in self.entries if e.event == event)
-        return list(_first_per_key(channels).values())
+        return _unique(e.channel for e in self.entries if e.event == event)
 
     def seismogram(
         self,
-        channel: TChannel,
+        channel: ChannelIdentity,
         event: TEvent | None = None,
         *,
         _stacklevel: int = 3,
     ) -> TSeismogram:
         """Fetch (or return from cache) the result for one channel/event combination.
-
-        The entry is found by the [`channel_key`][pysmo.channel_key] of
-        `channel` and by `event`, so any object with the same codes finds it.
 
         Args:
             channel: Channel to fetch.
@@ -504,12 +496,7 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
                 different explicit windows), surfaced rather than silently
                 resolved by picking one.
         """
-        key = channel_key(channel)
-        matches = [
-            e
-            for e in self.entries
-            if channel_key(e.channel) == key and e.event == event
-        ]
+        matches = [e for e in self.entries if e.channel == channel and e.event == event]
         if not matches:
             raise KeyError("No entry for this channel/event combination.")
         if len(matches) > 1:
@@ -518,54 +505,63 @@ class PysmoProject[TChannel: Channel, TEvent: Event, TSeismogram = MiniSeismogra
             )
         return self._fetch(matches[0], _stacklevel=_stacklevel)
 
-    def get(self, identity: str, *, _stacklevel: int = 3) -> TSeismogram:
-        """Fetch (or return from cache) the result for an entry by its identity.
+    def get(self, digest: str, *, _stacklevel: int = 3) -> TSeismogram:
+        """Fetch (or return from cache) the result for an entry by its digest.
 
         Args:
-            identity: An [`entry.identity`][pysmo.tools.project.ProjectEntry.identity]
+            digest: An [`entry.digest`][pysmo.tools.project.ProjectEntry.digest]
                 string. The entry need not have been fetched before.
 
         Returns:
             The transformed result for the matching entry.
 
         Raises:
-            UnknownEntryIdentity: If no entry matches this identity.
+            UnknownEntryDigest: If no entry matches this digest.
             ValueError: If more than one entry matches: an authoring mistake,
                 surfaced rather than silently resolved by picking one.
 
         Examples:
             >>> import pandas as pd
-            >>> from pysmo import ChannelCode, MiniChannel, MiniSeismogram
+            >>> from pysmo import MiniSeismogram, MiniSensor, MiniStation
+            >>> from pysmo.lib.identities import (
+            ...     ChannelIdentity,
+            ...     SensorIdentity,
+            ...     StationIdentity,
+            ... )
             >>> from pysmo.tools.project import ProjectEntry, PysmoProject
             >>> def fake_fetch(
-            ...     channel: ChannelCode, t0: pd.Timestamp, t1: pd.Timestamp
+            ...     channel: ChannelIdentity, t0: pd.Timestamp, t1: pd.Timestamp
             ... ) -> MiniSeismogram:
             ...     return MiniSeismogram(
             ...         begin_time=t0, delta=pd.Timedelta(seconds=1), data=[1.0, 2.0]
             ...     )
-            >>> channel = MiniChannel.from_codes(
-            ...     network="IU",
-            ...     name="ANMO",
-            ...     location="00",
-            ...     channel="BHZ",
+            >>> station = MiniStation(
+            ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+            ...     latitude=34.9459,
+            ...     longitude=-106.4571,
+            ... )
+            >>> sensor = MiniSensor(
+            ...     identity=SensorIdentity(station=station.identity, code="00"),
+            ...     station=station,
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
             ... )
             >>> entry = ProjectEntry(
-            ...     channel=channel,
+            ...     sensor=sensor,
+            ...     channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
             ...     starttime=pd.Timestamp("2020-01-01T00:00:00Z"),
             ...     endtime=pd.Timestamp("2020-01-01T00:10:00Z"),
             ... )
             >>> project = PysmoProject(entries=[entry], fetch_seismogram=fake_fetch)
-            >>> seis = project.get(entry.identity)
+            >>> seis = project.get(entry.digest)
             >>> len(seis.data)
             2
         """
-        matches = [e for e in self.entries if e.identity == identity]
+        matches = [e for e in self.entries if e.digest == digest]
         if not matches:
-            raise UnknownEntryIdentity(identity)
+            raise UnknownEntryDigest(digest)
         if len(matches) > 1:
-            raise ValueError(f"More than one entry resolves to identity {identity!r}.")
+            raise ValueError(f"More than one entry resolves to digest {digest!r}.")
         return self._fetch(matches[0], _stacklevel=_stacklevel)
 
     def seismograms_for(self, event: TEvent) -> list[TSeismogram]:

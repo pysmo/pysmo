@@ -85,14 +85,14 @@ rather than returning `None`. Every pysmo class does this, and classes written
 to match pysmo types should do the same. Code written against a type can then
 handle a missing value the same way, whatever class it was given.
 
-## Compare stations, sensors, and channels by key
+## Compare stations and sensors by identity
 
-Classes keep codes as their source writes them, for example a padded location
-code, or `"--"` for an empty one. Two objects describe the same station, sensor,
-or channel when their keys are equal
-([`station_key`][pysmo.station_key], [`sensor_key`][pysmo.sensor_key],
-[`channel_key`][pysmo.channel_key]), not when the objects or their codes compare
-equal with `==`.
+Two objects describe the same station when their identities are equal:
+`station.identity == other.identity`. This works across classes, so a station
+read from a SAC file can be matched with a [`MiniStation`][pysmo.MiniStation] or
+the station of a StationXML epoch. Comparing the objects themselves with `==`
+does not, because objects of different classes never compare equal. The same
+applies to sensors.
 
 ## Prefer functions over methods
 

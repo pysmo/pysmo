@@ -20,8 +20,8 @@ from typing import Any, Literal, Self
 
 import pandas as pd
 
-from pysmo import ChannelCode, channel_key
 from pysmo.lib.converters import to_utc_timestamp
+from pysmo.lib.identities import ChannelIdentity
 from pysmo.lib.io import (
     DEFAULT_REQUEST_RETRIES,
     DEFAULT_RETRY_DELAY_SECONDS,
@@ -93,14 +93,19 @@ def _check_radial_search(
         )
 
 
-def _channel_params(channel: ChannelCode) -> dict[str, str]:
+def _channel_params(channel: ChannelIdentity) -> dict[str, str]:
     """FDSN query parameters selecting one channel."""
-    network, name, location, code = channel_key(channel)
-    # FDSN web services select a blank location code with "--".
-    return {"net": network, "sta": name, "loc": location or "--", "cha": code}
+    sensor = channel.sensor
+    return {
+        "net": sensor.station.network_code,
+        "sta": sensor.station.code,
+        # FDSN web services select a blank location code with "--".
+        "loc": sensor.code or "--",
+        "cha": channel.code,
+    }
 
 
-def fetch_stationxml(*, channel: ChannelCode) -> bytes:
+def fetch_stationxml(*, channel: ChannelIdentity) -> bytes:
     """Fetch raw StationXML response metadata bytes for a station/channel.
 
     A lower-level counterpart to
@@ -112,7 +117,7 @@ def fetch_stationxml(*, channel: ChannelCode) -> bytes:
     [`StationXML.all_from_bytes`][pysmo.classes.StationXML.all_from_bytes].
 
     Args:
-        channel: Codes of the channel to request.
+        channel: Channel to request.
 
     Returns:
         Raw StationXML document bytes.
@@ -125,10 +130,18 @@ def fetch_stationxml(*, channel: ChannelCode) -> bytes:
         <!-- skip: start if(not run_real_web_requests) -->
         ```python
         >>> from pathlib import Path
-        >>> from pysmo import MiniChannelCode
+        >>> from pysmo.lib.identities import (
+        ...     ChannelIdentity,
+        ...     SensorIdentity,
+        ...     StationIdentity,
+        ... )
         >>> from pysmo.tools.web import fetch_stationxml
-        >>> channel = MiniChannelCode.from_codes(
-        ...     network="IU", name="ANMO", location="00", channel="BHZ"
+        >>> channel = ChannelIdentity(
+        ...     sensor=SensorIdentity(
+        ...         station=StationIdentity(network_code="IU", code="ANMO"),
+        ...         code="00",
+        ...     ),
+        ...     code="BHZ",
         ... )
         >>> xml = fetch_stationxml(channel=channel)
         >>> _ = Path("ANMO.xml").write_bytes(xml)
@@ -145,7 +158,7 @@ def fetch_stationxml(*, channel: ChannelCode) -> bytes:
     )
 
 
-def fetch_sacpz(*, channel: ChannelCode, time: pd.Timestamp | None = None) -> str:
+def fetch_sacpz(*, channel: ChannelIdentity, time: pd.Timestamp | None = None) -> str:
     """Fetch raw SAC PZ response metadata text for a station/channel.
 
     Fetched from `fdsnws-station` with `level=response&format=sacpz`,
@@ -159,7 +172,7 @@ def fetch_sacpz(*, channel: ChannelCode, time: pd.Timestamp | None = None) -> st
     [`SacPZ.all_from_text`][pysmo.classes.SacPZ.all_from_text].
 
     Args:
-        channel: Codes of the channel to request.
+        channel: Channel to request.
         time: Timestamp used to select the response epoch server-side, so
             exactly one epoch is returned. If `None`, the web service
             defaults to the currently-open epoch.
@@ -175,10 +188,18 @@ def fetch_sacpz(*, channel: ChannelCode, time: pd.Timestamp | None = None) -> st
         <!-- skip: start if(not run_real_web_requests) -->
         ```python
         >>> from pathlib import Path
-        >>> from pysmo import MiniChannelCode
+        >>> from pysmo.lib.identities import (
+        ...     ChannelIdentity,
+        ...     SensorIdentity,
+        ...     StationIdentity,
+        ... )
         >>> from pysmo.tools.web import fetch_sacpz
-        >>> channel = MiniChannelCode.from_codes(
-        ...     network="IU", name="ANMO", location="00", channel="BHZ"
+        >>> channel = ChannelIdentity(
+        ...     sensor=SensorIdentity(
+        ...         station=StationIdentity(network_code="IU", code="ANMO"),
+        ...         code="00",
+        ...     ),
+        ...     code="BHZ",
         ... )
         >>> text = fetch_sacpz(channel=channel)
         >>> _ = Path("ANMO.pz").write_text(text)
@@ -205,7 +226,7 @@ def fetch_sacpz(*, channel: ChannelCode, time: pd.Timestamp | None = None) -> st
 
 def _fetch_dataselect(
     *,
-    channel: ChannelCode,
+    channel: ChannelIdentity,
     starttime: pd.Timestamp,
     endtime: pd.Timestamp,
     response_format: str,
@@ -232,7 +253,7 @@ def _fetch_dataselect(
 
 
 def fetch_geocsvseismogram(
-    *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    *, channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> bytes:
     """Fetch raw GeoCSV waveform bytes for a channel and time window.
 
@@ -243,7 +264,7 @@ def fetch_geocsvseismogram(
     via [`GeoCsvSeismogram.from_text`][pysmo.classes.GeoCsvSeismogram.from_text].
 
     Args:
-        channel: Codes of the channel to request.
+        channel: Channel to request.
         starttime: Start of the requested time window (UTC).
         endtime: End of the requested time window (UTC).
 
@@ -259,10 +280,18 @@ def fetch_geocsvseismogram(
         ```python
         >>> import pandas as pd
         >>> from pathlib import Path
-        >>> from pysmo import MiniChannelCode
+        >>> from pysmo.lib.identities import (
+        ...     ChannelIdentity,
+        ...     SensorIdentity,
+        ...     StationIdentity,
+        ... )
         >>> from pysmo.tools.web import fetch_geocsvseismogram
-        >>> channel = MiniChannelCode.from_codes(
-        ...     network="IU", name="ANMO", location="00", channel="LHZ"
+        >>> channel = ChannelIdentity(
+        ...     sensor=SensorIdentity(
+        ...         station=StationIdentity(network_code="IU", code="ANMO"),
+        ...         code="00",
+        ...     ),
+        ...     code="LHZ",
         ... )
         >>> data = fetch_geocsvseismogram(
         ...     channel=channel,
@@ -283,7 +312,7 @@ def fetch_geocsvseismogram(
 
 
 def fetch_sac(
-    *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    *, channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> bytes:
     """Fetch a raw SAC zip archive for a channel and time window.
 
@@ -296,7 +325,7 @@ def fetch_sac(
     [`SAC.all_from_zip`][pysmo.classes.SAC.all_from_zip].
 
     Args:
-        channel: Codes of the channel to request.
+        channel: Channel to request.
         starttime: Start of the requested time window (UTC).
         endtime: End of the requested time window (UTC).
 
@@ -312,10 +341,18 @@ def fetch_sac(
         ```python
         >>> import pandas as pd
         >>> from pathlib import Path
-        >>> from pysmo import MiniChannelCode
+        >>> from pysmo.lib.identities import (
+        ...     ChannelIdentity,
+        ...     SensorIdentity,
+        ...     StationIdentity,
+        ... )
         >>> from pysmo.tools.web import fetch_sac
-        >>> channel = MiniChannelCode.from_codes(
-        ...     network="IU", name="ANMO", location="00", channel="LHZ"
+        >>> channel = ChannelIdentity(
+        ...     sensor=SensorIdentity(
+        ...         station=StationIdentity(network_code="IU", code="ANMO"),
+        ...         code="00",
+        ...     ),
+        ...     code="LHZ",
         ... )
         >>> data = fetch_sac(
         ...     channel=channel,
@@ -336,7 +373,7 @@ def fetch_sac(
 
 
 def fetch_mseed(
-    *, channel: ChannelCode, starttime: pd.Timestamp, endtime: pd.Timestamp
+    *, channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> bytes:
     """Fetch raw miniSEED waveform bytes for a channel and time window.
 
@@ -348,7 +385,7 @@ def fetch_mseed(
     [`MSeed.all_from_bytes`][pysmo.classes.MSeed.all_from_bytes].
 
     Args:
-        channel: Codes of the channel to request.
+        channel: Channel to request.
         starttime: Start of the requested time window (UTC).
         endtime: End of the requested time window (UTC).
 
@@ -365,10 +402,18 @@ def fetch_mseed(
         ```python
         >>> import pandas as pd
         >>> from pathlib import Path
-        >>> from pysmo import MiniChannelCode
+        >>> from pysmo.lib.identities import (
+        ...     ChannelIdentity,
+        ...     SensorIdentity,
+        ...     StationIdentity,
+        ... )
         >>> from pysmo.tools.web import fetch_mseed
-        >>> channel = MiniChannelCode.from_codes(
-        ...     network="IU", name="ANMO", location="00", channel="LHZ"
+        >>> channel = ChannelIdentity(
+        ...     sensor=SensorIdentity(
+        ...         station=StationIdentity(network_code="IU", code="ANMO"),
+        ...         code="00",
+        ...     ),
+        ...     code="LHZ",
         ... )
         >>> data = fetch_mseed(
         ...     channel=channel,
@@ -520,10 +565,10 @@ def fetch_quakeml(
 
 def fetch_station_inventory(
     *,
-    network: str,
-    station: str = "*",
-    location: str = "*",
-    channel: str,
+    network_code: str,
+    station_code: str = "*",
+    location_code: str = "*",
+    channel_code: str,
     starttime: pd.Timestamp | None = None,
     endtime: pd.Timestamp | None = None,
     updatedafter: pd.Timestamp | None = None,
@@ -547,17 +592,18 @@ def fetch_station_inventory(
     with [`StationXML.all_from_bytes`][pysmo.classes.StationXML.all_from_bytes]
     and narrow in memory (the results carry no `response`).
 
-    `network` and `channel` are required (a query without them attempts to
-    download the entire global inventory); `station` and `location` default
-    to the FDSN "any" wildcard. Selection strings are sent verbatim, so the
-    service's native comma-lists and `*` / `?` wildcards work
-    (`network="IU,II"`, `channel="BH?"`).
+    `network_code` and `channel_code` are required (a query without them
+    attempts to download the entire global inventory); `station_code` and
+    `location_code` default to the FDSN "any" wildcard. Selection strings are
+    sent verbatim, so the service's native comma-lists and `*` / `?`
+    wildcards work (`network_code="IU,II"`, `channel_code="BH?"`).
 
     Args:
-        network: Network code(s); comma-list and `*` / `?` wildcards allowed.
-        station: Station code(s), defaulting to all.
-        location: Location code(s), defaulting to all.
-        channel: Channel code(s); comma-list and wildcards allowed.
+        network_code: Network code(s); comma-list and `*` / `?` wildcards
+            allowed.
+        station_code: Station code(s), defaulting to all.
+        location_code: SEED location code(s), defaulting to all.
+        channel_code: Channel code(s); comma-list and wildcards allowed.
         starttime: Keep metadata epochs intersecting at or after this time
             (UTC). Does not collapse to one epoch per channel.
         endtime: Keep metadata epochs intersecting at or before this time (UTC).
@@ -589,7 +635,9 @@ def fetch_station_inventory(
         ```python
         >>> from pathlib import Path
         >>> from pysmo.tools.web import fetch_station_inventory
-        >>> xml = fetch_station_inventory(network="IU", station="ANMO", channel="BHZ")
+        >>> xml = fetch_station_inventory(
+        ...     network_code="IU", station_code="ANMO", channel_code="BHZ"
+        ... )
         >>> _ = Path("iu_anmo.xml").write_bytes(xml)
         >>>
         ```
@@ -605,10 +653,10 @@ def fetch_station_inventory(
         "format": "xml",
         "nodata": "404",
         "level": "channel",
-        "net": network,
-        "sta": station,
-        "loc": location,
-        "cha": channel,
+        "net": network_code,
+        "sta": station_code,
+        "loc": location_code,
+        "cha": channel_code,
     }
     params["starttime"] = _isoformat_or_none(starttime)
     params["endtime"] = _isoformat_or_none(endtime)

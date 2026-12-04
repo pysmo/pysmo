@@ -8,15 +8,14 @@ from typing import Self
 import pandas as pd
 from attrs import converters, define, field, validators
 
-from pysmo import (
-    ChannelCode,
-    MiniResponseStage,
-    MiniStagedResponse,
-    Sensor,
-    channel_key,
-)
+from pysmo import MiniResponseStage, MiniStagedResponse, Sensor
 from pysmo.exceptions import MissingValueError
 from pysmo.lib.converters import to_azimuth, to_longitude, to_utc_timestamp
+from pysmo.lib.identities import (
+    ChannelIdentity,
+    SensorIdentity,
+    StationIdentity,
+)
 from pysmo.lib.io._stationxml import _RawStationEpoch, parse_stationxml
 from pysmo.lib.protocols import satisfies_protocol
 from pysmo.lib.validators import is_azimuth, is_dip, is_latitude, is_longitude
@@ -25,23 +24,30 @@ from pysmo.tools.web import fetch_stationxml
 __all__ = ["StationXML", "resolve_epochs"]
 
 
+def _location_code(code: str) -> str:
+    code = code.strip()
+    return "" if code == "--" else code
+
+
 def _matching_epochs(
     epochs: list[_RawStationEpoch],
     time: pd.Timestamp | None,
     *,
-    network: str | None = None,
-    station: str | None = None,
-    location: str | None = None,
-    channel: str | None = None,
+    network_code: str | None = None,
+    station_code: str | None = None,
+    location_code: str | None = None,
+    channel_code: str | None = None,
 ) -> list[_RawStationEpoch]:
-    if network is not None:
-        epochs = [epoch for epoch in epochs if epoch.network == network]
-    if station is not None:
-        epochs = [epoch for epoch in epochs if epoch.station == station]
-    if location is not None:
-        epochs = [epoch for epoch in epochs if epoch.location == location]
-    if channel is not None:
-        epochs = [epoch for epoch in epochs if epoch.channel == channel]
+    # Compare codes normalised as identities are, whatever the document wrote.
+    if network_code is not None:
+        epochs = [e for e in epochs if e.network.strip() == network_code.strip()]
+    if station_code is not None:
+        epochs = [e for e in epochs if e.station.strip() == station_code.strip()]
+    if location_code is not None:
+        wanted = _location_code(location_code)
+        epochs = [e for e in epochs if _location_code(e.location) == wanted]
+    if channel_code is not None:
+        epochs = [e for e in epochs if e.channel.strip() == channel_code.strip()]
     if time is not None:
         time = to_utc_timestamp(time)
         return [
@@ -55,10 +61,9 @@ def _matching_epochs(
 
 @define(kw_only=True)
 class _StationXMLStation:
-    """A `Station` read from StationXML, with its codes as the document gives them."""
+    """A `Station` read from StationXML."""
 
-    network: str = field(validator=validators.instance_of(str))
-    name: str = field(validator=validators.instance_of(str))
+    identity: StationIdentity
     latitude: float = field(converter=float, validator=is_latitude)
     longitude: float = field(converter=to_longitude, validator=is_longitude)
     elevation: float | None = field(default=None, converter=converters.optional(float))
@@ -66,9 +71,9 @@ class _StationXMLStation:
 
 @define(kw_only=True)
 class _StationXMLSensor:
-    """A `Sensor` read from StationXML, with its codes as the document gives them."""
+    """A `Sensor` read from StationXML."""
 
-    location: str = field(validator=validators.instance_of(str))
+    identity: SensorIdentity
     station: _StationXMLStation
     latitude: float = field(converter=float, validator=is_latitude)
     longitude: float = field(converter=to_longitude, validator=is_longitude)
@@ -82,12 +87,11 @@ class StationXML:
 
     Reads one `<Channel>` epoch from a
     [FDSN StationXML](http://www.fdsn.org/xml/station/) document and exposes
-    it as a [`Channel`][pysmo.Channel]- and
-    [`Orientation`][pysmo.Orientation]-compatible object: the channel code,
-    its [`sensor`][pysmo.classes.StationXML.sensor] and station, the channel
-    orientation, the epoch's validity window, and (when the document was
-    fetched at `level=response`) the instrument
-    [`response`][pysmo.classes.StationXML.response].
+    it as an [`Orientation`][pysmo.Orientation]-compatible object with the
+    [`channel`][pysmo.classes.StationXML.channel] it describes, its
+    [`sensor`][pysmo.classes.StationXML.sensor] and station, the epoch's
+    validity window, and (when the document was fetched at `level=response`)
+    the instrument [`response`][pysmo.classes.StationXML.response].
 
     The sensor takes the channel's location, elevation, and depth. The
     station takes the station's location and elevation, or the channel's
@@ -114,25 +118,22 @@ class StationXML:
         ```python
         >>> from pathlib import Path
         >>> from pysmo.classes import StationXML
-        >>> from pysmo import channel_key
         >>> epoch = StationXML.from_bytes(Path("example_stationxml.xml").read_bytes())
-        >>> channel_key(epoch)
-        ('IU', 'ANMO', '00', 'BHZ')
+        >>> str(epoch.channel)
+        'IU.ANMO.00.BHZ'
         >>> epoch.response.input_units
         'm/s'
         >>>
         ```
     """
 
-    channel: str = field(validator=validators.instance_of(str))
-    """Channel code (empty for a `level=station` epoch)."""
+    _channel_code: str = field(
+        alias="channel_code", validator=validators.instance_of(str)
+    )
+    """Channel code, empty for a `level=station` epoch."""
 
     sensor: Sensor = field(validator=satisfies_protocol(Sensor))
-    """Sensor the channel belongs to.
-
-    For an epoch read from a document, the sensor and its station hold the
-    codes exactly as the document gives them.
-    """
+    """Sensor that records the channel."""
 
     start_date: pd.Timestamp = field(converter=to_utc_timestamp)
     """Start of this metadata epoch."""
@@ -177,7 +178,7 @@ class StationXML:
                 epoch parsed from a `level=station` document.
         """
         if self._azimuth is None:
-            raise MissingValueError(f"{self._nslc} has no <Azimuth>.")
+            raise MissingValueError(f"{self._label} has no <Azimuth>.")
         return self._azimuth
 
     @azimuth.setter
@@ -193,7 +194,7 @@ class StationXML:
                 parsed from a `level=station` document.
         """
         if self._dip is None:
-            raise MissingValueError(f"{self._nslc} has no <Dip>.")
+            raise MissingValueError(f"{self._label} has no <Dip>.")
         return self._dip
 
     @dip.setter
@@ -201,23 +202,20 @@ class StationXML:
         self._dip = value
 
     @property
-    def network(self) -> str:
-        """Network code of the station (read-only)."""
-        return self.sensor.station.network
+    def channel(self) -> ChannelIdentity:
+        """SEED identity of the channel this epoch describes (read-only).
+
+        Raises:
+            MissingValueError: If the epoch has no channel code, as for an
+                epoch parsed from a `level=station` document.
+        """
+        if not self._channel_code.strip():
+            raise MissingValueError(f"{self.sensor.identity} has no channel code.")
+        return ChannelIdentity(sensor=self.sensor.identity, code=self._channel_code)
 
     @property
-    def name(self) -> str:
-        """Station name (read-only)."""
-        return self.sensor.station.name
-
-    @property
-    def location(self) -> str:
-        """Location code of the sensor (read-only)."""
-        return self.sensor.location
-
-    @property
-    def _nslc(self) -> str:
-        return ".".join(channel_key(self))
+    def _label(self) -> str:
+        return f"{self.sensor.identity}.{self._channel_code.strip()}"
 
     @property
     def has_response(self) -> bool:
@@ -246,7 +244,7 @@ class StationXML:
         """
         if self._response is None:
             raise MissingValueError(
-                f"{self._nslc} was "
+                f"{self._label} was "
                 + "parsed from a document with no <Response>; fetch it at "
                 + "level=response."
             )
@@ -258,29 +256,30 @@ class StationXML:
         xml: bytes,
         *,
         time: pd.Timestamp | None = None,
-        network: str | None = None,
-        station: str | None = None,
-        location: str | None = None,
-        channel: str | None = None,
+        network_code: str | None = None,
+        station_code: str | None = None,
+        location_code: str | None = None,
+        channel_code: str | None = None,
         strict: bool = True,
     ) -> Self:
         """Create a new instance from a StationXML document, selecting one epoch.
 
         A document is not guaranteed to cover a single channel: a bulk or
         wildcard query can cover several networks and stations, each with
-        every location/channel combination and its own epoch history.
-        `network`/`station`/`location`/`channel` narrow to one before `time`
-        is applied; without them, a document covering more than one raises
-        the same "more than one epoch" error as an ambiguous `time`.
+        every sensor and channel and its own epoch history. The code
+        arguments narrow to one before `time` is applied. Without them, a
+        document covering more than one raises the same "more than one epoch"
+        error as an ambiguous `time`. Codes are compared after normalising
+        them as [identities][pysmo.lib.identities] are.
 
         Args:
             xml: Raw StationXML document bytes.
             time: Timestamp used to select the epoch. If `None`, the
                 currently-open epoch (no end date) is selected.
-            network: Network code to narrow to, if `xml` covers more than one.
-            station: Station code to narrow to, if `xml` covers more than one.
-            location: Location code to narrow to, if `xml` covers more than one.
-            channel: Channel code to narrow to, if `xml` covers more than one.
+            network_code: Network code to narrow to.
+            station_code: Station code to narrow to.
+            location_code: SEED location code to narrow to.
+            channel_code: Channel code to narrow to.
             strict: If `True` (default), any unrepresentable epoch in `xml`
                 fails the call. If `False`, such epochs are skipped (with a
                 `UserWarning`) before narrowing, so a bad *other* epoch
@@ -301,20 +300,27 @@ class StationXML:
         matches = _matching_epochs(
             parse_stationxml(xml, strict=strict),
             time,
-            network=network,
-            station=station,
-            location=location,
-            channel=channel,
+            network_code=network_code,
+            station_code=station_code,
+            location_code=location_code,
+            channel_code=channel_code,
         )
         if len(matches) != 1:
+            filters = {
+                "network code": network_code,
+                "station code": station_code,
+                "location code": location_code,
+                "channel code": channel_code,
+            }
+            narrowed = "".join(
+                f", {name} {code!r}"
+                for name, code in filters.items()
+                if code is not None
+            )
             raise ValueError(
                 "Expected exactly one epoch in the given StationXML at "
                 + f"{'the currently open epoch' if time is None else time}"
-                + f"{f', network {network!r}' if network is not None else ''}"
-                + f"{f', station {station!r}' if station is not None else ''}"
-                + f"{f', location {location!r}' if location is not None else ''}"
-                + f"{f', channel {channel!r}' if channel is not None else ''}, "
-                + f"found {len(matches)}."
+                + f"{narrowed}, found {len(matches)}."
             )
         return cls._from_raw(matches[0])
 
@@ -373,7 +379,9 @@ class StationXML:
         return instances
 
     @classmethod
-    def fetch(cls, *, channel: ChannelCode, time: pd.Timestamp | None = None) -> Self:
+    def fetch(
+        cls, *, channel: ChannelIdentity, time: pd.Timestamp | None = None
+    ) -> Self:
         """Fetch one channel's response epoch from EarthScope's FDSN station service.
 
         Fetches the full response history for the channel in one
@@ -384,7 +392,7 @@ class StationXML:
         [`all_from_bytes`][pysmo.classes.StationXML.all_from_bytes].
 
         Args:
-            channel: Codes of the channel to request.
+            channel: Channel to request.
             time: Timestamp used to select the epoch. If `None`, the
                 currently-open epoch is selected.
 
@@ -400,10 +408,18 @@ class StationXML:
         Examples:
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
-            >>> from pysmo import MiniChannelCode
             >>> from pysmo.classes import StationXML
-            >>> channel = MiniChannelCode.from_codes(
-            ...     network="IU", name="ANMO", location="00", channel="BHZ"
+            >>> from pysmo.lib.identities import (
+            ...     ChannelIdentity,
+            ...     SensorIdentity,
+            ...     StationIdentity,
+            ... )
+            >>> channel = ChannelIdentity(
+            ...     sensor=SensorIdentity(
+            ...         station=StationIdentity(network_code="IU", code="ANMO"),
+            ...         code="00",
+            ...     ),
+            ...     code="BHZ",
             ... )
             >>> epoch = StationXML.fetch(channel=channel)
             >>> epoch.has_response
@@ -444,14 +460,13 @@ class StationXML:
                 ],
             )
         station = _StationXMLStation(
-            network=raw.network,
-            name=raw.station,
+            identity=StationIdentity(network_code=raw.network, code=raw.station),
             latitude=raw.station_latitude,
             longitude=raw.station_longitude,
             elevation=raw.station_elevation,
         )
         sensor = _StationXMLSensor(
-            location=raw.location,
+            identity=SensorIdentity(station=station.identity, code=raw.location),
             station=station,
             latitude=raw.latitude,
             longitude=raw.longitude,
@@ -459,7 +474,7 @@ class StationXML:
             depth=raw.depth,
         )
         return cls(
-            channel=raw.channel,
+            channel_code=raw.channel,
             sensor=sensor,
             azimuth=raw.azimuth,
             dip=raw.dip,
@@ -474,7 +489,7 @@ def resolve_epochs(
 ) -> list[StationXML]:
     """Collapse channel epochs to the one per channel valid at a given time.
 
-    Groups `epochs` by [`channel_key`][pysmo.channel_key] and, within each
+    Groups `epochs` by sensor identity and channel code and, within each
     group, keeps the single epoch whose `[start_date, end_date)` window
     covers `time` (an epoch with no `end_date` is still open and covers any
     time at or after its `start_date`). A channel with no covering epoch was
@@ -494,12 +509,13 @@ def resolve_epochs(
             (overlapping validity windows, i.e. an invalid inventory).
     """
     time = to_utc_timestamp(time)
-    grouped: dict[tuple[str, str, str, str], list[StationXML]] = defaultdict(list)
+    # Keyed by code, not `epoch.channel`, so `level=station` epochs group too.
+    grouped: dict[tuple[SensorIdentity, str], list[StationXML]] = defaultdict(list)
     for epoch in epochs:
-        grouped[channel_key(epoch)].append(epoch)
+        grouped[(epoch.sensor.identity, epoch._channel_code.strip())].append(epoch)
 
     resolved: list[StationXML] = []
-    for key, group in grouped.items():
+    for group in grouped.values():
         covering = [
             epoch
             for epoch in group
@@ -510,7 +526,7 @@ def resolve_epochs(
             continue
         if len(covering) > 1:
             raise ValueError(
-                f"{'.'.join(key)} has {len(covering)} epochs covering {time}."
+                f"{group[0]._label} has {len(covering)} epochs covering {time}."
             )
         resolved.append(covering[0])
     return resolved

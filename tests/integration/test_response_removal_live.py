@@ -35,13 +35,15 @@ import pytest
 from matplotlib.dates import date2num
 from matplotlib.figure import Figure
 
-from pysmo import MiniChannel, MiniEvent
+from pysmo import MiniEvent, MiniSensor
 from pysmo.classes import GeoCsvSeismogram, StationXML
 from pysmo.functions import detrend, taper
+from pysmo.lib.identities import ChannelIdentity
 from pysmo.tools.azdist import haversine
 from pysmo.tools.plotutils import plotseis
 from pysmo.tools.signal import remove_response
 from pysmo.tools.traveltime import travel_times
+from tests._identities import mini_sensor
 
 matplotlib.use("Agg")
 
@@ -49,15 +51,8 @@ pytestmark = pytest.mark.real_web_request
 
 
 @pytest.fixture()
-def channel() -> MiniChannel:
-    return MiniChannel.from_codes(
-        name="ANMO",
-        network="IU",
-        location="00",
-        channel="BHZ",
-        latitude=34.945981,
-        longitude=-106.457133,
-    )
+def sensor() -> MiniSensor:
+    return mini_sensor("IU", "ANMO", "00", latitude=34.945981, longitude=-106.457133)
 
 
 @pytest.fixture()
@@ -71,12 +66,11 @@ def event() -> MiniEvent:
 
 
 @pytest.mark.mpl_image_compare(remove_text=True)
-def test_remove_response_pipeline_live(
-    channel: MiniChannel, event: MiniEvent
-) -> Figure:
+def test_remove_response_pipeline_live(sensor: MiniSensor, event: MiniEvent) -> Figure:
     # Computing a phase-relative window is just the predicted arrival time
     # plus/minus a duration — see travel_times's own Examples.
-    dist = haversine(event, channel.sensor)
+    channel = ChannelIdentity(sensor=sensor.identity, code="BHZ")
+    dist = haversine(event, sensor)
     arrivals = travel_times(depth=event.depth, distance=dist, phases=["P"])
     predicted_p = event.time + arrivals["P"]
 
@@ -88,9 +82,7 @@ def test_remove_response_pipeline_live(
     epoch = StationXML.fetch(channel=channel, time=seismogram.begin_time)
     response = epoch.response
 
-    assert epoch.network == "IU"
-    assert epoch.name == "ANMO"
-    assert epoch.channel == "BHZ"
+    assert epoch.channel == channel
     assert len(response.stages) > 0
 
     prepped = detrend(seismogram, replace=True)

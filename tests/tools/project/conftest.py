@@ -1,31 +1,29 @@
 import pandas as pd
 import pytest
 
-from pysmo import MiniChannel, MiniEvent
+from pysmo import MiniEvent, MiniSensor
+from pysmo.lib.identities import ChannelIdentity
+from tests._identities import mini_sensor
 
 
 @pytest.fixture()
-def channel_anmo() -> MiniChannel:
-    return MiniChannel.from_codes(
-        network="IU",
-        name="ANMO",
-        location="00",
-        channel="LHZ",
-        latitude=34.945981,
-        longitude=-106.457133,
-    )
+def sensor_anmo() -> MiniSensor:
+    return mini_sensor("IU", "ANMO", "00", latitude=34.945981, longitude=-106.457133)
 
 
 @pytest.fixture()
-def channel_cacb() -> MiniChannel:
-    return MiniChannel.from_codes(
-        network="BL",
-        name="CACB",
-        location="00",
-        channel="BHZ",
-        latitude=-21.680301,
-        longitude=-46.732601,
-    )
+def channel_anmo(sensor_anmo: MiniSensor) -> ChannelIdentity:
+    return ChannelIdentity(sensor=sensor_anmo.identity, code="LHZ")
+
+
+@pytest.fixture()
+def sensor_cacb() -> MiniSensor:
+    return mini_sensor("BL", "CACB", "00", latitude=-21.680301, longitude=-46.732601)
+
+
+@pytest.fixture()
+def channel_cacb(sensor_cacb: MiniSensor) -> ChannelIdentity:
+    return ChannelIdentity(sensor=sensor_cacb.identity, code="BHZ")
 
 
 @pytest.fixture()

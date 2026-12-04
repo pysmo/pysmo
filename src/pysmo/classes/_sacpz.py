@@ -6,8 +6,13 @@ from typing import Self
 import pandas as pd
 from attrs import converters, define, field, validators
 
-from pysmo import ChannelCode
+from pysmo.exceptions import MissingValueError
 from pysmo.lib.converters import to_complex_list, to_utc_timestamp
+from pysmo.lib.identities import (
+    ChannelIdentity,
+    SensorIdentity,
+    StationIdentity,
+)
 from pysmo.lib.io._sacpz import _RawSacPzResponse, parse_sacpz
 from pysmo.lib.validators import is_nonzero
 from pysmo.tools.web import fetch_sacpz
@@ -47,8 +52,8 @@ class SacPZ:
         ... CONSTANT 1.0e+09
         ... '''
         >>> response = SacPZ.from_text(text)
-        >>> response.network, response.station
-        ('IU', 'ANMO')
+        >>> str(response.channel)
+        'IU.ANMO.00.BHZ'
         >>>
         ```
     """
@@ -93,17 +98,18 @@ class SacPZ:
     See [`Response.input_units`][pysmo.Response.input_units] for more details.
     """
 
-    network: str = field(validator=validators.instance_of(str))
-    """Network code parsed from the SAC PZ file's comment header."""
-
-    station: str = field(validator=validators.instance_of(str))
-    """Station code parsed from the SAC PZ file's comment header."""
-
-    location: str = field(validator=validators.instance_of(str))
-    """Location code parsed from the SAC PZ file's comment header."""
-
-    channel: str = field(validator=validators.instance_of(str))
-    """Channel code parsed from the SAC PZ file's comment header."""
+    _network_code: str = field(
+        alias="network_code", validator=validators.instance_of(str)
+    )
+    _station_code: str = field(
+        alias="station_code", validator=validators.instance_of(str)
+    )
+    _location_code: str = field(
+        alias="location_code", validator=validators.instance_of(str)
+    )
+    _channel_code: str = field(
+        alias="channel_code", validator=validators.instance_of(str)
+    )
 
     start_date: pd.Timestamp = field(converter=to_utc_timestamp)
     """Start of the epoch this response applies to."""
@@ -112,6 +118,29 @@ class SacPZ:
         default=None, converter=converters.optional(to_utc_timestamp)
     )
     """End of the epoch this response applies to, or `None` if still open."""
+
+    @property
+    def channel(self) -> ChannelIdentity:
+        """SEED identity of the channel, from the file's comment header.
+
+        Raises:
+            MissingValueError: If the header has no network, station, or
+                channel code.
+        """
+        codes = {
+            "network": self._network_code,
+            "station": self._station_code,
+            "channel": self._channel_code,
+        }
+        if missing := [name for name, code in codes.items() if not code.strip()]:
+            raise MissingValueError(
+                f"SAC PZ header has no {' or '.join(missing)} code."
+            )
+        station = StationIdentity(
+            network_code=self._network_code, code=self._station_code
+        )
+        sensor = SensorIdentity(station=station, code=self._location_code)
+        return ChannelIdentity(sensor=sensor, code=self._channel_code)
 
     @classmethod
     def from_text(cls, text: str, *, strict: bool = True) -> Self:
@@ -148,8 +177,8 @@ class SacPZ:
             >>> from pysmo.classes import SacPZ
             >>> text = Path("SACPZ.IU.ANMO.00.BHZ").read_text()
             >>> response = SacPZ.from_text(text)
-            >>> response.network, response.station
-            ('IU', 'ANMO')
+            >>> str(response.channel)
+            'IU.ANMO.00.BHZ'
             >>>
             ```
         """
@@ -163,7 +192,9 @@ class SacPZ:
         return records[0]
 
     @classmethod
-    def fetch(cls, *, channel: ChannelCode, time: pd.Timestamp | None = None) -> Self:
+    def fetch(
+        cls, *, channel: ChannelIdentity, time: pd.Timestamp | None = None
+    ) -> Self:
         """Fetch and parse one epoch of instrument response, as SAC PZ.
 
         The response comes from `fdsnws-station` with
@@ -177,7 +208,7 @@ class SacPZ:
         without needing to fetch the full response history first.
 
         Args:
-            channel: Codes of the channel to request.
+            channel: Channel to request.
             time: Timestamp used to select the response epoch. If `None`,
                 the currently-open epoch is selected.
 
@@ -201,10 +232,18 @@ class SacPZ:
         Examples:
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
-            >>> from pysmo import MiniChannelCode
             >>> from pysmo.classes import SacPZ
-            >>> channel = MiniChannelCode.from_codes(
-            ...     network="IU", name="ANMO", location="00", channel="BHZ"
+            >>> from pysmo.lib.identities import (
+            ...     ChannelIdentity,
+            ...     SensorIdentity,
+            ...     StationIdentity,
+            ... )
+            >>> channel = ChannelIdentity(
+            ...     sensor=SensorIdentity(
+            ...         station=StationIdentity(network_code="IU", code="ANMO"),
+            ...         code="00",
+            ...     ),
+            ...     code="BHZ",
             ... )
             >>> response = SacPZ.fetch(channel=channel)
             >>>
@@ -221,9 +260,8 @@ class SacPZ:
         Unlike [`from_text`][pysmo.classes.SacPZ.from_text], this does not
         require (or merge to) a single record: a SACPZ retrieval that is
         not pinned to a single channel epoch returns multiple concatenated
-        records, each with its own `network`/`station`/`location`/`channel`/
-        `start_date`/`end_date` provenance, which callers can filter
-        themselves.
+        records, each with its own `channel`, `start_date`, and `end_date`,
+        which callers can filter themselves.
 
         Args:
             text: SAC PZ text containing one or more records.
@@ -275,10 +313,10 @@ class SacPZ:
             overall_sensitivity=record.overall_sensitivity,
             reference_sensitivity=record.reference_sensitivity,
             input_units=record.input_units,
-            network=record.network,
-            station=record.station,
-            location=record.location,
-            channel=record.channel,
+            network_code=record.network,
+            station_code=record.station,
+            location_code=record.location,
+            channel_code=record.channel,
             start_date=record.start_date,
             end_date=record.end_date,
         )

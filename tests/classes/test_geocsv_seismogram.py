@@ -7,8 +7,10 @@ import numpy.testing as npt
 import pandas as pd
 import pytest
 
-from pysmo import MiniChannel
 from pysmo.classes import GeoCsvSeismogram
+from pysmo.exceptions import MissingValueError
+from pysmo.lib.identities import ChannelIdentity
+from tests._identities import channel_identity
 
 FIXTURE = (
     Path(__file__).parent.parent
@@ -95,6 +97,32 @@ class TestGeoCsvSeismogram:
         with pytest.raises(TypeError):
             seismogram.sourceid = 42  # type: ignore[assignment]
 
+    def test_channel(self) -> None:
+        seismogram = GeoCsvSeismogram.from_text(TEXT)
+        assert seismogram.channel == channel_identity("IU", "ANMO", "00", "LHZ")
+
+    def test_channel_empty_location_code(self) -> None:
+        seismogram = GeoCsvSeismogram.from_text(TEXT)
+        seismogram.sourceid = "IU_ANMO__LHZ"
+        assert seismogram.channel == channel_identity("IU", "ANMO", "", "LHZ")
+
+    def test_set_channel_rebuilds_sourceid(self) -> None:
+        seismogram = GeoCsvSeismogram.from_text(TEXT)
+        seismogram.channel = channel_identity("II", "PFO", "", "BHZ")
+        assert seismogram.sourceid == "II_PFO__BHZ"
+
+    def test_channel_without_sid(self) -> None:
+        seismogram = GeoCsvSeismogram.from_text(TEXT)
+        seismogram.sourceid = ""
+        with pytest.raises(MissingValueError):
+            _ = seismogram.channel
+
+    def test_channel_malformed_sid(self) -> None:
+        seismogram = GeoCsvSeismogram.from_text(TEXT)
+        seismogram.sourceid = "IU_ANMO_LHZ"
+        with pytest.raises(ValueError, match="Cannot read a channel"):
+            _ = seismogram.channel
+
     def test_rejects_unknown_attributes(self) -> None:
         seismogram = GeoCsvSeismogram.from_text(TEXT)
         with pytest.raises(AttributeError):
@@ -103,18 +131,11 @@ class TestGeoCsvSeismogram:
 
 class TestFetch:
     @pytest.fixture()
-    def channel(self) -> MiniChannel:
-        return MiniChannel.from_codes(
-            name="ANMO",
-            network="IU",
-            location="00",
-            channel="LHZ",
-            latitude=34.945981,
-            longitude=-106.457133,
-        )
+    def channel(self) -> ChannelIdentity:
+        return channel_identity("IU", "ANMO", "00", "LHZ")
 
     def test_fetches_and_parses(
-        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
+        self, monkeypatch: pytest.MonkeyPatch, channel: ChannelIdentity
     ) -> None:
         calls: list[tuple[str, dict[str, object]]] = []
 
@@ -145,7 +166,7 @@ class TestFetch:
         assert fields["endtime"] == "2010-02-27T06:30:01+00:00"
 
     def test_no_data_raises(
-        self, monkeypatch: pytest.MonkeyPatch, channel: MiniChannel
+        self, monkeypatch: pytest.MonkeyPatch, channel: ChannelIdentity
     ) -> None:
         monkeypatch.setattr("pysmo.tools.web.http_get", lambda *args, **kwargs: b"\n")
 

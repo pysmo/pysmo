@@ -23,7 +23,8 @@ from collections.abc import Callable
 import pandas as pd
 from attrs import define
 
-from pysmo import Channel, ChannelCode, Event, Seismogram
+from pysmo import Event, Seismogram, Sensor
+from pysmo.lib.identities import ChannelIdentity
 
 from ._entry import ProjectEntry
 
@@ -66,7 +67,7 @@ class WindowResult:
 
 
 @define(kw_only=True, frozen=True)
-class FetchContext[TChannel: Channel, TEvent: Event]:
+class FetchContext[TSensor: Sensor, TEvent: Event]:
     """Context passed to `seismogram_transform` with the downloaded seismogram.
 
     Bundles the originating [`ProjectEntry`][pysmo.tools.project.ProjectEntry]
@@ -85,7 +86,7 @@ class FetchContext[TChannel: Channel, TEvent: Event]:
     `context.entry.starttime`/`context.entry.endtime`.
     """
 
-    entry: ProjectEntry[TChannel, TEvent]
+    entry: ProjectEntry[TSensor, TEvent]
     """The entry this seismogram was fetched for."""
 
     starttime: pd.Timestamp
@@ -100,8 +101,8 @@ class FetchContext[TChannel: Channel, TEvent: Event]:
     were used directly."""
 
 
-type WindowResolver[TChannel: Channel, TEvent: Event] = Callable[
-    [ProjectEntry[TChannel, TEvent]], WindowResult
+type WindowResolver[TSensor: Sensor, TEvent: Event] = Callable[
+    [ProjectEntry[TSensor, TEvent]], WindowResult
 ]
 """Resolve an entry's absolute fetch window.
 
@@ -122,17 +123,20 @@ only picklable fields; not a lambda or closure. The same applies to
 `fetch_seismogram` and `seismogram_transform`.
 
 `PysmoProject` caches on
-[`entry.identity`][pysmo.tools.project.ProjectEntry.identity], which
+[`entry.digest`][pysmo.tools.project.ProjectEntry.digest], which
 quantises event coordinates (~11 m) and depth (100 m); a resolver that
 returns materially different windows for entries closer than that shares one
 cache slot between them. The default `PhaseWindow` is unaffected: the
 sub-quantum change in a teleseismic arrival time is far below one sample.
 """
 
-type SeismogramFetcher = Callable[[ChannelCode, pd.Timestamp, pd.Timestamp], Seismogram]
+type SeismogramFetcher = Callable[
+    [ChannelIdentity, pd.Timestamp, pd.Timestamp], Seismogram
+]
 """Download a seismogram for a channel and absolute time window.
 
-Called with a [`ChannelCode`][pysmo.ChannelCode] and the resolved
+Called with a
+[`ChannelIdentity`][pysmo.lib.identities.ChannelIdentity] and the resolved
 `starttime`/`endtime`, and returns a [`Seismogram`][pysmo.Seismogram].
 "Always fresh" by contract: [`PysmoProject`][pysmo.tools.project.PysmoProject]
 keeps its own in-memory cache, so a fetcher normally hits the network every
@@ -142,8 +146,8 @@ reproducible on-disk cache instead. Must be picklable: a top-level function,
 or an attrs instance with only picklable fields; not a lambda or closure.
 """
 
-type SeismogramTransform[TChannel: Channel, TEvent: Event, TSeismogram] = Callable[
-    [Seismogram, FetchContext[TChannel, TEvent]], TSeismogram
+type SeismogramTransform[TSensor: Sensor, TEvent: Event, TSeismogram] = Callable[
+    [Seismogram, FetchContext[TSensor, TEvent]], TSeismogram
 ]
 """Convert a freshly downloaded seismogram into the project's target type.
 
