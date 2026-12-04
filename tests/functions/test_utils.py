@@ -157,7 +157,7 @@ class TestUtilsFunctions:
         from pysmo.functions import clone_to_mini, copy_from_mini
 
         sensor = clone_to_mini(MiniSensor, sac_instance.sensor)
-        sensor.identity = attrs.evolve(sensor.identity, code="10")
+        sensor.identity = attrs.evolve(sensor.identity, location_code="10")
         # SAC sensor and station share one location, and the sensor is written last.
         sensor.latitude = 12.5
         station_view = sac_instance.station

@@ -13,7 +13,7 @@ def sensor_anmo() -> MiniSensor:
 
 @pytest.fixture()
 def channel_anmo(sensor_anmo: MiniSensor) -> ChannelIdentity:
-    return ChannelIdentity(sensor=sensor_anmo.identity, code="LHZ")
+    return ChannelIdentity(sensor=sensor_anmo.identity, channel_code="LHZ")
 
 
 @pytest.fixture()
@@ -23,7 +23,7 @@ def sensor_cacb() -> MiniSensor:
 
 @pytest.fixture()
 def channel_cacb(sensor_cacb: MiniSensor) -> ChannelIdentity:
-    return ChannelIdentity(sensor=sensor_cacb.identity, code="BHZ")
+    return ChannelIdentity(sensor=sensor_cacb.identity, channel_code="BHZ")
 
 
 @pytest.fixture()

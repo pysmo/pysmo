@@ -8,7 +8,7 @@ class TestMiniStation:
     def test_create_instance(self) -> None:
         with pytest.raises(TypeError):
             MiniStation()  # type: ignore[call-arg]
-        identity = StationIdentity(network_code="nt", code="stat")
+        identity = StationIdentity(network_code="nt", station_code="stat")
         station = MiniStation(identity=identity, latitude=1.1, longitude=2.2)
         assert station.identity == identity
         assert station.latitude == 1.1
@@ -16,7 +16,7 @@ class TestMiniStation:
         assert station.elevation is None
 
     def test_change_attributes(self, station: MiniStation) -> None:
-        station.identity = StationIdentity(network_code="n2", code="ANMO")
+        station.identity = StationIdentity(network_code="n2", station_code="ANMO")
         assert station.identity.network_code == "n2"
         with pytest.raises(ValueError):
             station.elevation = "abc"  # type: ignore[assignment]

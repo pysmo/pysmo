@@ -105,7 +105,7 @@ def raw() -> MiniSeismogram:
 def context(sensor: MiniSensor) -> Ctx:
     entry: ProjectEntry[MiniSensor, Any] = ProjectEntry(
         sensor=sensor,
-        channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+        channel=ChannelIdentity(sensor=sensor.identity, channel_code="BHZ"),
         starttime=pd.Timestamp("2010-02-27T06:40:00Z"),
         endtime=pd.Timestamp("2010-02-27T06:50:00Z"),
     )
@@ -280,7 +280,7 @@ class TestPysmoProjectIntegration:
 
         entry: ProjectEntry[MiniSensor, Any] = ProjectEntry(
             sensor=sensor,
-            channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+            channel=ChannelIdentity(sensor=sensor.identity, channel_code="BHZ"),
             starttime=pd.Timestamp("2020-01-01T00:00:00Z"),
             endtime=pd.Timestamp("2020-01-01T00:10:00Z"),
         )

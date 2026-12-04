@@ -16,7 +16,6 @@ from pysmo.tools.web import (
     fetch_station_inventory,
     fetch_stationxml,
 )
-from tests._identities import channel_identity
 
 QUAKEML_BYTES = b"<q:quakeml/> -- fetch_quakeml() does no interpretation"
 STATIONS_XML_BYTES = (
@@ -41,7 +40,7 @@ SAC_ZIP_BYTES = b"not a real zip archive -- fetch_sac() does no interpretation"
 
 @pytest.fixture()
 def channel() -> ChannelIdentity:
-    return channel_identity("IU", "ANMO", "00", "LHZ")
+    return ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
 
 
 class FakeHttpGet:
@@ -83,7 +82,7 @@ class TestFetchStationxml:
         fake = FakeHttpGet({"station": STATIONXML_SINGLE_EPOCH})
         monkeypatch.setattr("pysmo.tools.web.http_get", fake)
 
-        fetch_stationxml(channel=channel_identity("AK", "PAX", "", "BHZ"))
+        fetch_stationxml(channel=ChannelIdentity.from_codes("AK", "PAX", "", "BHZ"))
 
         (_, fields) = fake.calls[0]
         assert fields["loc"] == "--"

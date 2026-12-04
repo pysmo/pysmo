@@ -98,10 +98,10 @@ def _channel_params(channel: ChannelIdentity) -> dict[str, str]:
     sensor = channel.sensor
     return {
         "net": sensor.station.network_code,
-        "sta": sensor.station.code,
+        "sta": sensor.station.station_code,
         # FDSN web services select a blank location code with "--".
-        "loc": sensor.code or "--",
-        "cha": channel.code,
+        "loc": sensor.location_code or "--",
+        "cha": channel.channel_code,
     }
 
 
@@ -130,19 +130,9 @@ def fetch_stationxml(*, channel: ChannelIdentity) -> bytes:
         <!-- skip: start if(not run_real_web_requests) -->
         ```python
         >>> from pathlib import Path
-        >>> from pysmo.lib.identities import (
-        ...     ChannelIdentity,
-        ...     SensorIdentity,
-        ...     StationIdentity,
-        ... )
+        >>> from pysmo.lib.identities import ChannelIdentity
         >>> from pysmo.tools.web import fetch_stationxml
-        >>> channel = ChannelIdentity(
-        ...     sensor=SensorIdentity(
-        ...         station=StationIdentity(network_code="IU", code="ANMO"),
-        ...         code="00",
-        ...     ),
-        ...     code="BHZ",
-        ... )
+        >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         >>> xml = fetch_stationxml(channel=channel)
         >>> _ = Path("ANMO.xml").write_bytes(xml)
         >>>
@@ -188,19 +178,9 @@ def fetch_sacpz(*, channel: ChannelIdentity, time: pd.Timestamp | None = None) -
         <!-- skip: start if(not run_real_web_requests) -->
         ```python
         >>> from pathlib import Path
-        >>> from pysmo.lib.identities import (
-        ...     ChannelIdentity,
-        ...     SensorIdentity,
-        ...     StationIdentity,
-        ... )
+        >>> from pysmo.lib.identities import ChannelIdentity
         >>> from pysmo.tools.web import fetch_sacpz
-        >>> channel = ChannelIdentity(
-        ...     sensor=SensorIdentity(
-        ...         station=StationIdentity(network_code="IU", code="ANMO"),
-        ...         code="00",
-        ...     ),
-        ...     code="BHZ",
-        ... )
+        >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         >>> text = fetch_sacpz(channel=channel)
         >>> _ = Path("ANMO.pz").write_text(text)
         >>>
@@ -280,19 +260,9 @@ def fetch_geocsvseismogram(
         ```python
         >>> import pandas as pd
         >>> from pathlib import Path
-        >>> from pysmo.lib.identities import (
-        ...     ChannelIdentity,
-        ...     SensorIdentity,
-        ...     StationIdentity,
-        ... )
+        >>> from pysmo.lib.identities import ChannelIdentity
         >>> from pysmo.tools.web import fetch_geocsvseismogram
-        >>> channel = ChannelIdentity(
-        ...     sensor=SensorIdentity(
-        ...         station=StationIdentity(network_code="IU", code="ANMO"),
-        ...         code="00",
-        ...     ),
-        ...     code="LHZ",
-        ... )
+        >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
         >>> data = fetch_geocsvseismogram(
         ...     channel=channel,
         ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
@@ -341,19 +311,9 @@ def fetch_sac(
         ```python
         >>> import pandas as pd
         >>> from pathlib import Path
-        >>> from pysmo.lib.identities import (
-        ...     ChannelIdentity,
-        ...     SensorIdentity,
-        ...     StationIdentity,
-        ... )
+        >>> from pysmo.lib.identities import ChannelIdentity
         >>> from pysmo.tools.web import fetch_sac
-        >>> channel = ChannelIdentity(
-        ...     sensor=SensorIdentity(
-        ...         station=StationIdentity(network_code="IU", code="ANMO"),
-        ...         code="00",
-        ...     ),
-        ...     code="LHZ",
-        ... )
+        >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
         >>> data = fetch_sac(
         ...     channel=channel,
         ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),
@@ -402,19 +362,9 @@ def fetch_mseed(
         ```python
         >>> import pandas as pd
         >>> from pathlib import Path
-        >>> from pysmo.lib.identities import (
-        ...     ChannelIdentity,
-        ...     SensorIdentity,
-        ...     StationIdentity,
-        ... )
+        >>> from pysmo.lib.identities import ChannelIdentity
         >>> from pysmo.tools.web import fetch_mseed
-        >>> channel = ChannelIdentity(
-        ...     sensor=SensorIdentity(
-        ...         station=StationIdentity(network_code="IU", code="ANMO"),
-        ...         code="00",
-        ...     ),
-        ...     code="LHZ",
-        ... )
+        >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
         >>> data = fetch_mseed(
         ...     channel=channel,
         ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),

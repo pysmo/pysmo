@@ -83,7 +83,7 @@ def _entry(
     sensor = mini_sensor(
         "IU", "ANMO", location_code, latitude=34.9459, longitude=-106.4571
     )
-    channel = ChannelIdentity(sensor=sensor.identity, code=channel_code)
+    channel = ChannelIdentity(sensor=sensor.identity, channel_code=channel_code)
     return ProjectEntry(sensor=sensor, channel=channel, **kwargs)
 
 

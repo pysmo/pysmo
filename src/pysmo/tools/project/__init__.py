@@ -126,14 +126,14 @@ earthquake:
 >>> from pysmo.tools.project import ProjectEntry, PysmoProject
 >>>
 >>> station_anmo = MiniStation(
-...     identity=StationIdentity(network_code="IU", code="ANMO"),
+...     identity=StationIdentity(network_code="IU", station_code="ANMO"),
 ...     latitude=34.945981, longitude=-106.457133,
 ... )
 >>> sensor_anmo = MiniSensor(
-...     identity=SensorIdentity(station=station_anmo.identity, code="00"),
+...     identity=SensorIdentity(station=station_anmo.identity, location_code="00"),
 ...     station=station_anmo, latitude=34.945981, longitude=-106.457133,
 ... )
->>> channel_anmo = ChannelIdentity(sensor=sensor_anmo.identity, code="LHZ")
+>>> channel_anmo = ChannelIdentity(sensor=sensor_anmo.identity, channel_code="LHZ")
 >>> event_maule = MiniEvent(
 ...     latitude=-36.122, longitude=-72.898, depth=22900.0,
 ...     time=pd.Timestamp("2010-02-27T06:34:11.53Z"),
@@ -213,7 +213,7 @@ protocols.
 >>> events = QuakeML.all_from_bytes(Path("example_catalogue.xml").read_bytes())
 >>> strong = [e for e in events if (e.magnitude or 0) >= 8.0]
 >>> inventory = StationXML.all_from_bytes(Path("example_inventory.xml").read_bytes())
->>> bhz = [e for e in inventory if e.channel.code == "BHZ"]
+>>> bhz = [e for e in inventory if e.channel.channel_code == "BHZ"]
 >>> epochs = resolve_epochs(bhz, strong[0].time)
 >>> channels = [(epoch.sensor, epoch.channel) for epoch in epochs]
 >>> len(strong), len(channels)

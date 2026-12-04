@@ -69,7 +69,7 @@ def event() -> MiniEvent:
 def test_remove_response_pipeline_live(sensor: MiniSensor, event: MiniEvent) -> Figure:
     # Computing a phase-relative window is just the predicted arrival time
     # plus/minus a duration — see travel_times's own Examples.
-    channel = ChannelIdentity(sensor=sensor.identity, code="BHZ")
+    channel = ChannelIdentity(sensor=sensor.identity, channel_code="BHZ")
     dist = haversine(event, sensor)
     arrivals = travel_times(depth=event.depth, distance=dist, phases=["P"])
     predicted_p = event.time + arrivals["P"]

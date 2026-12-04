@@ -134,16 +134,21 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
         if len(parts) != 4:
             raise ValueError(f"Cannot read a channel from SID {self.sourceid!r}.")
         network_code, station_code, location_code, channel_code = parts
-        station = StationIdentity(network_code=network_code, code=station_code)
-        sensor = SensorIdentity(station=station, code=location_code)
-        return ChannelIdentity(sensor=sensor, code=channel_code)
+        station = StationIdentity(network_code=network_code, station_code=station_code)
+        sensor = SensorIdentity(station=station, location_code=location_code)
+        return ChannelIdentity(sensor=sensor, channel_code=channel_code)
 
     @channel.setter
     def channel(self, value: ChannelIdentity) -> None:
-        station = value.sensor.station
-        self.sourceid = (
-            f"{station.network_code}_{station.code}_{value.sensor.code}_{value.code}"
+        sensor = value.sensor
+        station = sensor.station
+        codes = (
+            station.network_code,
+            station.station_code,
+            sensor.location_code,
+            value.channel_code,
         )
+        self.sourceid = "_".join(codes)
 
     @property
     def sample_count(self) -> int:
@@ -220,18 +225,8 @@ class GeoCsvSeismogram(SeismogramEndtimeMixin):
             ```python
             >>> import pandas as pd
             >>> from pysmo.classes import GeoCsvSeismogram
-            >>> from pysmo.lib.identities import (
-            ...     ChannelIdentity,
-            ...     SensorIdentity,
-            ...     StationIdentity,
-            ... )
-            >>> channel = ChannelIdentity(
-            ...     sensor=SensorIdentity(
-            ...         station=StationIdentity(network_code="IU", code="ANMO"),
-            ...         code="00",
-            ...     ),
-            ...     code="LHZ",
-            ... )
+            >>> from pysmo.lib.identities import ChannelIdentity
+            >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
             >>> seismogram = GeoCsvSeismogram.fetch(
             ...     channel=channel,
             ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),

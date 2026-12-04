@@ -107,7 +107,7 @@ def travel_times(
         ... )
         >>> from pysmo.tools.azdist import haversine
         >>> station = MiniStation(
-        ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+        ...     identity=StationIdentity(network_code="IU", station_code="ANMO"),
         ...     latitude=34.945981, longitude=-106.457133,
         ... )
         >>> event = MiniEvent(
@@ -123,7 +123,8 @@ def travel_times(
         <!-- skip: start if(not run_real_web_requests) -->
         ```python
         >>> channel = ChannelIdentity(
-        ...     sensor=SensorIdentity(station=station.identity, code="00"), code="LHZ"
+        ...     sensor=SensorIdentity(station=station.identity, location_code="00"),
+        ...     channel_code="LHZ",
         ... )
         >>> seismogram = GeoCsvSeismogram.fetch(
         ...     channel=channel,

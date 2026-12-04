@@ -8,7 +8,6 @@ import pytest
 from pysmo.classes import SacPZ
 from pysmo.exceptions import MissingValueError
 from pysmo.lib.identities import ChannelIdentity, StationIdentity
-from tests._identities import channel_identity
 
 SINGLE_FIXTURE = (
     Path(__file__).parent.parent / "lib" / "io" / "assets" / "sacpz_anmo_single.txt"
@@ -37,7 +36,7 @@ CONSTANT\t1.0e+09
 class TestFromText:
     def test_real_single_record_fixture(self) -> None:
         response = SacPZ.from_text(SINGLE_FIXTURE.read_text())
-        assert response.channel == channel_identity("IU", "ANMO", "00", "BHZ")
+        assert response.channel == ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         assert response.start_date == pd.Timestamp("2014-12-17T18:40:00Z")
         assert response.end_date == pd.Timestamp("2018-07-09T20:45:00Z")
         assert response.input_units == "M"
@@ -66,7 +65,7 @@ class TestFromText:
         )
         with pytest.warns(UserWarning, match="Skipped 1 malformed"):
             response = SacPZ.from_text(bad + "\n\n" + MINIMAL_RECORD, strict=False)
-        assert response.channel.sensor.station.code == "ANMO"
+        assert response.channel.sensor.station.station_code == "ANMO"
 
     def test_missing_code_raises_on_access(self) -> None:
         response = SacPZ.from_text(MINIMAL_RECORD.replace("ANMO", ""))
@@ -87,7 +86,7 @@ class TestAllFromText:
         assert len(responses) == 9
         for response in responses:
             assert response.channel.sensor.station == StationIdentity(
-                network_code="IU", code="ANMO"
+                network_code="IU", station_code="ANMO"
             )
         for previous, current in zip(responses, responses[1:]):
             assert previous.end_date == current.start_date
@@ -121,7 +120,7 @@ class TestAllFromText:
 class TestFetch:
     @pytest.fixture()
     def channel(self) -> ChannelIdentity:
-        return channel_identity("IU", "ANMO", "00", "BHZ")
+        return ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
 
     def test_fetches_and_parses(
         self, monkeypatch: pytest.MonkeyPatch, channel: ChannelIdentity

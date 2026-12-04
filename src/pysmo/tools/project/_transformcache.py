@@ -86,11 +86,11 @@ class TransformCache[TSensor: Sensor, TEvent: Event, TSeismogram]:
         ...     return clone_to_mini(MiniSeismogram, seismogram)
         ...
         >>> station = MiniStation(
-        ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+        ...     identity=StationIdentity(network_code="IU", station_code="ANMO"),
         ...     latitude=34.9, longitude=-106.5,
         ... )
         >>> sensor = MiniSensor(
-        ...     identity=SensorIdentity(station=station.identity, code="00"),
+        ...     identity=SensorIdentity(station=station.identity, location_code="00"),
         ...     station=station, latitude=34.9, longitude=-106.5,
         ... )
         >>> event = MiniEvent(
@@ -99,7 +99,7 @@ class TransformCache[TSensor: Sensor, TEvent: Event, TSeismogram]:
         ... )
         >>> entry = ProjectEntry(
         ...     sensor=sensor,
-        ...     channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+        ...     channel=ChannelIdentity(sensor=sensor.identity, channel_code="BHZ"),
         ...     event=event,
         ... )
         >>> context = FetchContext(

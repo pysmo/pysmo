@@ -536,19 +536,21 @@ class PysmoProject[TSensor: Sensor, TEvent: Event, TSeismogram = MiniSeismogram]
             ...         begin_time=t0, delta=pd.Timedelta(seconds=1), data=[1.0, 2.0]
             ...     )
             >>> station = MiniStation(
-            ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+            ...     identity=StationIdentity(network_code="IU", station_code="ANMO"),
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
             ... )
             >>> sensor = MiniSensor(
-            ...     identity=SensorIdentity(station=station.identity, code="00"),
+            ...     identity=SensorIdentity(
+            ...         station=station.identity, location_code="00"
+            ...     ),
             ...     station=station,
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
             ... )
             >>> entry = ProjectEntry(
             ...     sensor=sensor,
-            ...     channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+            ...     channel=ChannelIdentity(sensor=sensor.identity, channel_code="BHZ"),
             ...     starttime=pd.Timestamp("2020-01-01T00:00:00Z"),
             ...     endtime=pd.Timestamp("2020-01-01T00:10:00Z"),
             ... )

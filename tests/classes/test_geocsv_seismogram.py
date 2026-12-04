@@ -10,7 +10,6 @@ import pytest
 from pysmo.classes import GeoCsvSeismogram
 from pysmo.exceptions import MissingValueError
 from pysmo.lib.identities import ChannelIdentity
-from tests._identities import channel_identity
 
 FIXTURE = (
     Path(__file__).parent.parent
@@ -99,16 +98,18 @@ class TestGeoCsvSeismogram:
 
     def test_channel(self) -> None:
         seismogram = GeoCsvSeismogram.from_text(TEXT)
-        assert seismogram.channel == channel_identity("IU", "ANMO", "00", "LHZ")
+        assert seismogram.channel == ChannelIdentity.from_codes(
+            "IU", "ANMO", "00", "LHZ"
+        )
 
     def test_channel_empty_location_code(self) -> None:
         seismogram = GeoCsvSeismogram.from_text(TEXT)
         seismogram.sourceid = "IU_ANMO__LHZ"
-        assert seismogram.channel == channel_identity("IU", "ANMO", "", "LHZ")
+        assert seismogram.channel == ChannelIdentity.from_codes("IU", "ANMO", "", "LHZ")
 
     def test_set_channel_rebuilds_sourceid(self) -> None:
         seismogram = GeoCsvSeismogram.from_text(TEXT)
-        seismogram.channel = channel_identity("II", "PFO", "", "BHZ")
+        seismogram.channel = ChannelIdentity.from_codes("II", "PFO", "", "BHZ")
         assert seismogram.sourceid == "II_PFO__BHZ"
 
     def test_channel_without_sid(self) -> None:
@@ -132,7 +133,7 @@ class TestGeoCsvSeismogram:
 class TestFetch:
     @pytest.fixture()
     def channel(self) -> ChannelIdentity:
-        return channel_identity("IU", "ANMO", "00", "LHZ")
+        return ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
 
     def test_fetches_and_parses(
         self, monkeypatch: pytest.MonkeyPatch, channel: ChannelIdentity

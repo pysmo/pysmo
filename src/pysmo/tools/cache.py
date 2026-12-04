@@ -32,24 +32,14 @@ Examples:
     >>> import pandas as pd
     >>> from pysmo import Seismogram
     >>> from pysmo.classes import SAC
-    >>> from pysmo.lib.identities import (
-    ...     ChannelIdentity,
-    ...     SensorIdentity,
-    ...     StationIdentity,
-    ... )
+    >>> from pysmo.lib.identities import ChannelIdentity
     >>> from pysmo.tools.cache import FetchCache
     >>> from pysmo.tools.web import fetch_sac
     >>>
     >>> def parse_sac_seismogram_zip(raw: bytes) -> Seismogram:
     ...     return SAC.from_zip(raw).seismogram
     ...
-    >>> channel = ChannelIdentity(
-    ...     sensor=SensorIdentity(
-    ...         station=StationIdentity(network_code="IU", code="ANMO"),
-    ...         code="00",
-    ...     ),
-    ...     code="LHZ",
-    ... )
+    >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
     >>> starttime = pd.Timestamp("2010-02-27T06:44:00Z")
     >>> endtime = pd.Timestamp("2010-02-27T06:54:00Z")
     >>>
@@ -596,9 +586,9 @@ def _fetch_key(
     return json.dumps(
         [
             sensor.station.network_code,
-            sensor.station.code,
-            sensor.code if location_code is None else location_code,
-            channel.code,
+            sensor.station.station_code,
+            sensor.location_code if location_code is None else location_code,
+            channel.channel_code,
             to_utc_timestamp(starttime).isoformat(),
             to_utc_timestamp(endtime).isoformat(),
         ]
@@ -613,6 +603,6 @@ def _legacy_fetch_key(
     Released versions kept a location code of `"--"` as written, which an
     identity stores as `""`.
     """
-    if channel.sensor.code:
+    if channel.sensor.location_code:
         return None
     return _fetch_key(channel, starttime, endtime, location_code="--")

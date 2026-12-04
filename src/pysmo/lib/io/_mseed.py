@@ -27,7 +27,10 @@ def channel_sourceid(channel: ChannelIdentity) -> str:
     """FDSN Source Identifier of a channel, as written to miniSEED."""
     sensor = channel.sensor
     return pymseed.nslc2sourceid(
-        sensor.station.network_code, sensor.station.code, sensor.code, channel.code
+        sensor.station.network_code,
+        sensor.station.station_code,
+        sensor.location_code,
+        channel.channel_code,
     )
 
 
@@ -109,18 +112,8 @@ def write_mseed(
         >>> import pandas as pd
         >>> from pysmo import MiniSeismogram
         >>> from pysmo.lib.io import write_mseed
-        >>> from pysmo.lib.identities import (
-        ...     ChannelIdentity,
-        ...     SensorIdentity,
-        ...     StationIdentity,
-        ... )
-        >>> channel = ChannelIdentity(
-        ...     sensor=SensorIdentity(
-        ...         station=StationIdentity(network_code="IU", code="ANMO"),
-        ...         code="00",
-        ...     ),
-        ...     code="BHZ",
-        ... )
+        >>> from pysmo.lib.identities import ChannelIdentity
+        >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         >>> seismogram = MiniSeismogram(
         ...     begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
         ...     delta=pd.Timedelta(seconds=0.05),

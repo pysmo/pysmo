@@ -14,7 +14,6 @@ from pysmo.classes import MSeed
 from pysmo.lib.identities import ChannelIdentity
 from pysmo.lib.io import write_mseed
 from pysmo.lib.protocols import has_protocol_members
-from tests._identities import channel_identity
 
 GAP_FIXTURE = Path(__file__).parent / "assets" / "mseed_gap.mseed"
 
@@ -58,15 +57,17 @@ class TestRead:
     def test_sourceid_and_channel(self) -> None:
         seismogram = MSeed.from_bytes(make_mseed_bytes())
         assert seismogram.sourceid == "FDSN:IU_ANMO_00_B_H_Z"
-        assert seismogram.channel == channel_identity("IU", "ANMO", "00", "BHZ")
+        assert seismogram.channel == ChannelIdentity.from_codes(
+            "IU", "ANMO", "00", "BHZ"
+        )
 
     def test_empty_location_code(self) -> None:
         seismogram = MSeed.from_bytes(make_mseed_bytes(sourceid="FDSN:AK_PAX__B_H_Z"))
-        assert seismogram.channel == channel_identity("AK", "PAX", "", "BHZ")
+        assert seismogram.channel == ChannelIdentity.from_codes("AK", "PAX", "", "BHZ")
 
     def test_setting_channel_rebuilds_sourceid(self) -> None:
         seismogram = MSeed.from_bytes(make_mseed_bytes())
-        seismogram.channel = channel_identity("II", "PFO", "", "HHN")
+        seismogram.channel = ChannelIdentity.from_codes("II", "PFO", "", "HHN")
         assert seismogram.sourceid == "FDSN:II_PFO__H_H_N"
 
     def test_data_is_float64_from_integer_encoding(self) -> None:
@@ -130,7 +131,7 @@ class TestGaps:
             "FDSN:IU_ANMO_00_B_H_Z",
             "FDSN:IU_ANMO_00_B_H_Z",
         ]
-        z_segments = [s for s in segments if s.channel.code == "BHZ"]
+        z_segments = [s for s in segments if s.channel.channel_code == "BHZ"]
         assert z_segments[0].begin_time < z_segments[1].begin_time
 
 
@@ -174,7 +175,7 @@ class TestRealMultiChannel:
 class TestFetch:
     @pytest.fixture()
     def channel(self) -> ChannelIdentity:
-        return channel_identity("IU", "ANMO", "00", "BHZ")
+        return ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
 
     def test_fetches_and_parses(
         self, monkeypatch: pytest.MonkeyPatch, channel: ChannelIdentity
@@ -244,7 +245,7 @@ class TestWrite:
         assert recovered.channel == seismogram.channel
 
     def test_round_trip_float64_lossless(self, tmp_path: Path) -> None:
-        identity = channel_identity("IU", "ANMO", "00", "BHZ")
+        identity = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         seismogram = MiniSeismogram(
             begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
             delta=pd.Timedelta(seconds=0.05),
@@ -256,7 +257,7 @@ class TestWrite:
         npt.assert_allclose(recovered.data, seismogram.data, rtol=0, atol=0)
 
     def test_write_to_existing_path(self, tmp_path: Path) -> None:
-        identity = channel_identity("IU", "ANMO", "00", "BHZ")
+        identity = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         seismogram = MiniSeismogram(
             begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
             delta=pd.Timedelta(seconds=0.05),
@@ -268,7 +269,7 @@ class TestWrite:
         assert MSeed.from_file(path).sample_count == 10
 
     def test_round_trip_multi_segment_gap(self, tmp_path: Path) -> None:
-        identity = channel_identity("IU", "ANMO", "00", "BHZ")
+        identity = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         first = MiniSeismogram(
             begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
             delta=pd.Timedelta(seconds=0.05),
@@ -290,7 +291,7 @@ class TestWrite:
             write_mseed([], tmp_path / "out.mseed")
 
     def test_explicit_sample_type_mismatch_warns(self, tmp_path: Path) -> None:
-        identity = channel_identity("IU", "ANMO", "00", "BHZ")
+        identity = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         seismogram = MiniSeismogram(
             begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
             delta=pd.Timedelta(seconds=0.05),
@@ -302,7 +303,7 @@ class TestWrite:
             )
 
     def test_unsupported_dtype_raises(self, tmp_path: Path) -> None:
-        identity = channel_identity("IU", "ANMO", "00", "BHZ")
+        identity = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         # MiniSeismogram coerces its data to float, so use a bare stand-in to
         # get an int16 array in front of write_mseed's dtype guard.
         seismogram = SimpleNamespace(
@@ -318,4 +319,6 @@ class TestWrite:
         path = tmp_path / "out.mseed"
         seismogram.write(path)
         recovered = MSeed.from_file(path)
-        assert recovered.channel == channel_identity("IU", "ANMO", "00", "BHZ")
+        assert recovered.channel == ChannelIdentity.from_codes(
+            "IU", "ANMO", "00", "BHZ"
+        )

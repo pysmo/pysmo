@@ -70,9 +70,9 @@ def _channel_codes(channel: ChannelIdentity) -> dict[str, str]:
     sensor = channel.sensor
     return {
         "network_code": sensor.station.network_code,
-        "station_code": sensor.station.code,
-        "location_code": sensor.code,
-        "channel_code": channel.code,
+        "station_code": sensor.station.station_code,
+        "location_code": sensor.location_code,
+        "channel_code": channel.channel_code,
     }
 
 

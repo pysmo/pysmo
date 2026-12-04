@@ -38,7 +38,7 @@ from pysmo.tools.web import (
     fetch_sacpz,
     fetch_station_inventory,
 )
-from tests._identities import channel_identity, mini_sensor
+from tests._identities import mini_sensor
 
 matplotlib.use("Agg")
 
@@ -52,7 +52,7 @@ def sensor() -> MiniSensor:
 
 @pytest.fixture()
 def channel(sensor: MiniSensor) -> ChannelIdentity:
-    return ChannelIdentity(sensor=sensor.identity, code="LHZ")
+    return ChannelIdentity(sensor=sensor.identity, channel_code="LHZ")
 
 
 @pytest.fixture()
@@ -150,7 +150,7 @@ def test_fetch_sac_multiple_segments_live() -> None:
     # multi-segment path -- unlike a real data gap, which could close if
     # the archive is ever backfilled. IU.ANMO.00 records three orthogonal
     # BH? components (BH1, BH2, BHZ).
-    channel = channel_identity("IU", "ANMO", "00", "BH?")
+    channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BH?")
     starttime = pd.Timestamp("2010-02-27T06:44:00Z")
     endtime = pd.Timestamp("2010-02-27T06:54:00Z")
 
@@ -162,7 +162,7 @@ def test_fetch_sac_multiple_segments_live() -> None:
 
     assert len(segments) == 3
     assert all(isinstance(segment, SAC) for segment in segments)
-    assert {segment.channel.code for segment in segments} == {
+    assert {segment.channel.channel_code for segment in segments} == {
         "BH1",
         "BH2",
         "BHZ",
@@ -189,7 +189,7 @@ def test_fetch_mseed_live(channel: ChannelIdentity) -> None:
 
 
 def test_fetch_mseed_multiple_segments_live() -> None:
-    channel = channel_identity("IU", "ANMO", "00", "BH?")
+    channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BH?")
     starttime = pd.Timestamp("2010-02-27T06:44:00Z")
     endtime = pd.Timestamp("2010-02-27T06:54:00Z")
 
@@ -200,7 +200,11 @@ def test_fetch_mseed_multiple_segments_live() -> None:
     segments = MSeed.all_from_bytes(raw)
 
     assert len(segments) == 3
-    assert {segment.channel.code for segment in segments} == {"BH1", "BH2", "BHZ"}
+    assert {segment.channel.channel_code for segment in segments} == {
+        "BH1",
+        "BH2",
+        "BHZ",
+    }
 
 
 def test_fetch_quakeml_single_event_live() -> None:

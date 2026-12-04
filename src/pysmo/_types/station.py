@@ -91,7 +91,7 @@ class MiniStation:
         >>> from pysmo import MiniStation
         >>> from pysmo.lib.identities import StationIdentity
         >>> station = MiniStation(
-        ...     identity=StationIdentity(network_code="BL", code="CACB"),
+        ...     identity=StationIdentity(network_code="BL", station_code="CACB"),
         ...     latitude=-21.680301,
         ...     longitude=-46.732601,
         ... )
@@ -167,12 +167,12 @@ class MiniSensor:
         >>> from pysmo import MiniSensor, MiniStation
         >>> from pysmo.lib.identities import SensorIdentity, StationIdentity
         >>> station = MiniStation(
-        ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+        ...     identity=StationIdentity(network_code="IU", station_code="ANMO"),
         ...     latitude=34.9459,
         ...     longitude=-106.4572,
         ... )
         >>> sensor = MiniSensor(
-        ...     identity=SensorIdentity(station=station.identity, code="00"),
+        ...     identity=SensorIdentity(station=station.identity, location_code="00"),
         ...     station=station,
         ...     latitude=34.9461,
         ...     longitude=-106.4570,

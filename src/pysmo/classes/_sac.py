@@ -299,13 +299,13 @@ class SacStation(_SacStationLocation):
         if self._parent.kstnm is None:
             raise MissingValueError("SAC object station code 'kstnm' is None.")
         return StationIdentity(
-            network_code=self._parent.knetwk, code=self._parent.kstnm
+            network_code=self._parent.knetwk, station_code=self._parent.kstnm
         )
 
     @identity.setter
     def identity(self, value: StationIdentity) -> None:
         setattr(self._parent, "knetwk", value.network_code)
-        setattr(self._parent, "kstnm", value.code)
+        setattr(self._parent, "kstnm", value.station_code)
 
 
 @define(kw_only=True)
@@ -347,13 +347,13 @@ class SacSensor(_SacStationLocation):
         """
 
         return SensorIdentity(
-            station=self.station.identity, code=self._parent.khole or ""
+            station=self.station.identity, location_code=self._parent.khole or ""
         )
 
     @identity.setter
     def identity(self, value: SensorIdentity) -> None:
         self.station.identity = value.station
-        setattr(self._parent, "khole", value.code or None)
+        setattr(self._parent, "khole", value.location_code or None)
 
     @property
     def depth(self) -> float | None:
@@ -862,7 +862,7 @@ class SAC:
             >>> sac = SAC.from_file("example.sac")
             >>> str(sac.channel)
             'IU.ANMO.00.BHZ'
-            >>> sac.channel = attrs.evolve(sac.channel, code="BHN")
+            >>> sac.channel = attrs.evolve(sac.channel, channel_code="BHN")
             >>> sac.native.kcmpnm
             'BHN'
             >>>
@@ -871,12 +871,14 @@ class SAC:
 
         if self.native.kcmpnm is None:
             raise MissingValueError("SAC object channel code 'kcmpnm' is None.")
-        return ChannelIdentity(sensor=self.sensor.identity, code=self.native.kcmpnm)
+        return ChannelIdentity(
+            sensor=self.sensor.identity, channel_code=self.native.kcmpnm
+        )
 
     @channel.setter
     def channel(self, value: ChannelIdentity) -> None:
         self.sensor.identity = value.sensor
-        setattr(self.native, "kcmpnm", value.code)
+        setattr(self.native, "kcmpnm", value.channel_code)
 
     @classmethod
     def from_file(cls, filename: str | PathLike[str]) -> Self:
@@ -1046,18 +1048,8 @@ class SAC:
             ```python
             >>> import pandas as pd
             >>> from pysmo.classes import SAC
-            >>> from pysmo.lib.identities import (
-            ...     ChannelIdentity,
-            ...     SensorIdentity,
-            ...     StationIdentity,
-            ... )
-            >>> channel = ChannelIdentity(
-            ...     sensor=SensorIdentity(
-            ...         station=StationIdentity(network_code="IU", code="ANMO"),
-            ...         code="00",
-            ...     ),
-            ...     code="LHZ",
-            ... )
+            >>> from pysmo.lib.identities import ChannelIdentity
+            >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
             >>> sac = SAC.fetch(
             ...     channel=channel,
             ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),

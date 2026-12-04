@@ -130,9 +130,9 @@ class MSeed(SeismogramEndtimeMixin):
         network_code, station_code, location_code, channel_code = pymseed.sourceid2nslc(
             self.sourceid
         )
-        station = StationIdentity(network_code=network_code, code=station_code)
-        sensor = SensorIdentity(station=station, code=location_code)
-        return ChannelIdentity(sensor=sensor, code=channel_code)
+        station = StationIdentity(network_code=network_code, station_code=station_code)
+        sensor = SensorIdentity(station=station, location_code=location_code)
+        return ChannelIdentity(sensor=sensor, channel_code=channel_code)
 
     @channel.setter
     def channel(self, value: ChannelIdentity) -> None:
@@ -292,18 +292,8 @@ class MSeed(SeismogramEndtimeMixin):
             ```python
             >>> import pandas as pd
             >>> from pysmo.classes import MSeed
-            >>> from pysmo.lib.identities import (
-            ...     ChannelIdentity,
-            ...     SensorIdentity,
-            ...     StationIdentity,
-            ... )
-            >>> channel = ChannelIdentity(
-            ...     sensor=SensorIdentity(
-            ...         station=StationIdentity(network_code="IU", code="ANMO"),
-            ...         code="00",
-            ...     ),
-            ...     code="LHZ",
-            ... )
+            >>> from pysmo.lib.identities import ChannelIdentity
+            >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
             >>> seismogram = MSeed.fetch(
             ...     channel=channel,
             ...     starttime=pd.Timestamp("2010-02-27T06:44:00Z"),

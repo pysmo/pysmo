@@ -211,7 +211,9 @@ class StationXML:
         """
         if not self._channel_code.strip():
             raise MissingValueError(f"{self.sensor.identity} has no channel code.")
-        return ChannelIdentity(sensor=self.sensor.identity, code=self._channel_code)
+        return ChannelIdentity(
+            sensor=self.sensor.identity, channel_code=self._channel_code
+        )
 
     @property
     def _label(self) -> str:
@@ -409,18 +411,8 @@ class StationXML:
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
             >>> from pysmo.classes import StationXML
-            >>> from pysmo.lib.identities import (
-            ...     ChannelIdentity,
-            ...     SensorIdentity,
-            ...     StationIdentity,
-            ... )
-            >>> channel = ChannelIdentity(
-            ...     sensor=SensorIdentity(
-            ...         station=StationIdentity(network_code="IU", code="ANMO"),
-            ...         code="00",
-            ...     ),
-            ...     code="BHZ",
-            ... )
+            >>> from pysmo.lib.identities import ChannelIdentity
+            >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
             >>> epoch = StationXML.fetch(channel=channel)
             >>> epoch.has_response
             True
@@ -460,13 +452,17 @@ class StationXML:
                 ],
             )
         station = _StationXMLStation(
-            identity=StationIdentity(network_code=raw.network, code=raw.station),
+            identity=StationIdentity(
+                network_code=raw.network, station_code=raw.station
+            ),
             latitude=raw.station_latitude,
             longitude=raw.station_longitude,
             elevation=raw.station_elevation,
         )
         sensor = _StationXMLSensor(
-            identity=SensorIdentity(station=station.identity, code=raw.location),
+            identity=SensorIdentity(
+                station=station.identity, location_code=raw.location
+            ),
             station=station,
             latitude=raw.latitude,
             longitude=raw.longitude,

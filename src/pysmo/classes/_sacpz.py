@@ -137,10 +137,10 @@ class SacPZ:
                 f"SAC PZ header has no {' or '.join(missing)} code."
             )
         station = StationIdentity(
-            network_code=self._network_code, code=self._station_code
+            network_code=self._network_code, station_code=self._station_code
         )
-        sensor = SensorIdentity(station=station, code=self._location_code)
-        return ChannelIdentity(sensor=sensor, code=self._channel_code)
+        sensor = SensorIdentity(station=station, location_code=self._location_code)
+        return ChannelIdentity(sensor=sensor, channel_code=self._channel_code)
 
     @classmethod
     def from_text(cls, text: str, *, strict: bool = True) -> Self:
@@ -233,18 +233,8 @@ class SacPZ:
             <!-- skip: start if(not run_real_web_requests) -->
             ```python
             >>> from pysmo.classes import SacPZ
-            >>> from pysmo.lib.identities import (
-            ...     ChannelIdentity,
-            ...     SensorIdentity,
-            ...     StationIdentity,
-            ... )
-            >>> channel = ChannelIdentity(
-            ...     sensor=SensorIdentity(
-            ...         station=StationIdentity(network_code="IU", code="ANMO"),
-            ...         code="00",
-            ...     ),
-            ...     code="BHZ",
-            ... )
+            >>> from pysmo.lib.identities import ChannelIdentity
+            >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
             >>> response = SacPZ.fetch(channel=channel)
             >>>
             ```

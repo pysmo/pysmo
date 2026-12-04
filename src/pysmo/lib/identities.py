@@ -32,14 +32,14 @@ Examples:
     ...     SensorIdentity,
     ...     StationIdentity,
     ... )
-    >>> station = StationIdentity(network_code="IU", code="ANMO")
-    >>> sensor = SensorIdentity(station=station, code="--")
-    >>> channel = ChannelIdentity(sensor=sensor, code=" BHZ")
+    >>> station = StationIdentity(network_code="IU", station_code="ANMO")
+    >>> sensor = SensorIdentity(station=station, location_code="--")
+    >>> channel = ChannelIdentity(sensor=sensor, channel_code=" BHZ")
     >>> str(channel)
     'IU.ANMO..BHZ'
-    >>> channel.sensor.code
+    >>> channel.sensor.location_code
     ''
-    >>> str(attrs.evolve(channel, code="BHN"))
+    >>> str(attrs.evolve(channel, channel_code="BHN"))
     'IU.ANMO..BHN'
     >>>
     ```
@@ -71,7 +71,7 @@ class StationIdentity:
     Examples:
         ```python
         >>> from pysmo.lib.identities import StationIdentity
-        >>> station = StationIdentity(network_code="IU", code="ANMO")
+        >>> station = StationIdentity(network_code="IU", station_code="ANMO")
         >>> str(station)
         'IU.ANMO'
         >>>
@@ -81,12 +81,12 @@ class StationIdentity:
     network_code: str = field(converter=_strip, validator=_required_code)
     """Network code, e.g. `IU`."""
 
-    code: str = field(converter=_strip, validator=_required_code)
+    station_code: str = field(converter=_strip, validator=_required_code)
     """Station code, e.g. `ANMO`."""
 
     def __str__(self) -> str:
         """Dotted label, e.g. `IU.ANMO`."""
-        return f"{self.network_code}.{self.code}"
+        return f"{self.network_code}.{self.station_code}"
 
 
 @frozen(kw_only=True)
@@ -97,7 +97,8 @@ class SensorIdentity:
         ```python
         >>> from pysmo.lib.identities import SensorIdentity, StationIdentity
         >>> sensor = SensorIdentity(
-        ...     station=StationIdentity(network_code="IU", code="ANMO"), code="00"
+        ...     station=StationIdentity(network_code="IU", station_code="ANMO"),
+        ...     location_code="00",
         ... )
         >>> str(sensor)
         'IU.ANMO.00'
@@ -108,7 +109,7 @@ class SensorIdentity:
     station: StationIdentity = field(validator=validators.instance_of(StationIdentity))
     """Identity of the station the sensor belongs to."""
 
-    code: str = field(
+    location_code: str = field(
         default="", converter=_location_code, validator=validators.instance_of(str)
     )
     """Location code, e.g. `00`, which distinguishes the sensors of a station.
@@ -117,8 +118,8 @@ class SensorIdentity:
     """
 
     def __str__(self) -> str:
-        """Dotted label, e.g. `IU.ANMO.00`, or `IU.ANMO.` for an empty code."""
-        return f"{self.station}.{self.code}"
+        """Dotted label, e.g. `IU.ANMO.00`, or `IU.ANMO.` for an empty location code."""
+        return f"{self.station}.{self.location_code}"
 
 
 @frozen(kw_only=True)
@@ -127,18 +128,8 @@ class ChannelIdentity:
 
     Examples:
         ```python
-        >>> from pysmo.lib.identities import (
-        ...     ChannelIdentity,
-        ...     SensorIdentity,
-        ...     StationIdentity,
-        ... )
-        >>> channel = ChannelIdentity(
-        ...     sensor=SensorIdentity(
-        ...         station=StationIdentity(network_code="IU", code="ANMO"),
-        ...         code="00",
-        ...     ),
-        ...     code="BHZ",
-        ... )
+        >>> from pysmo.lib.identities import ChannelIdentity
+        >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         >>> str(channel)
         'IU.ANMO.00.BHZ'
         >>>
@@ -148,12 +139,44 @@ class ChannelIdentity:
     sensor: SensorIdentity = field(validator=validators.instance_of(SensorIdentity))
     """Identity of the sensor that records the channel."""
 
-    code: str = field(converter=_strip, validator=_required_code)
+    channel_code: str = field(converter=_strip, validator=_required_code)
     """Channel code, e.g. `BHZ`.
 
     A SEED channel code has three characters: band, instrument, and component.
     """
 
+    @classmethod
+    def from_codes(
+        cls,
+        network_code: str,
+        station_code: str,
+        location_code: str,
+        channel_code: str,
+    ) -> ChannelIdentity:
+        """Build a channel identity and its parent identities from four SEED codes.
+
+        Args:
+            network_code: Network code, e.g. `IU`.
+            station_code: Station code, e.g. `ANMO`.
+            location_code: Location code, e.g. `00`.
+            channel_code: Channel code, e.g. `BHZ`.
+
+        Returns:
+            The channel identity.
+
+        Examples:
+            ```python
+            >>> from pysmo.lib.identities import ChannelIdentity
+            >>> channel = ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
+            >>> channel.sensor.station.station_code
+            'ANMO'
+            >>>
+            ```
+        """
+        station = StationIdentity(network_code=network_code, station_code=station_code)
+        sensor = SensorIdentity(station=station, location_code=location_code)
+        return cls(sensor=sensor, channel_code=channel_code)
+
     def __str__(self) -> str:
         """Dotted label, e.g. `IU.ANMO.00.BHZ`."""
-        return f"{self.sensor}.{self.code}"
+        return f"{self.sensor}.{self.channel_code}"

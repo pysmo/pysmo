@@ -16,7 +16,6 @@ from pysmo.lib.identities import (
     SensorIdentity,
     StationIdentity,
 )
-from tests._identities import channel_identity
 
 SINGLE_EPOCH_FIXTURE = (
     Path(__file__).parent.parent
@@ -272,7 +271,7 @@ class TestFromBytes:
             SINGLE_EPOCH_FIXTURE.read_bytes(), time=pd.Timestamp("2016-01-01T00:00:00Z")
         )
 
-        assert epoch.channel == channel_identity("IU", "ANMO", "00", "BHZ")
+        assert epoch.channel == ChannelIdentity.from_codes("IU", "ANMO", "00", "BHZ")
         assert epoch.sensor.latitude == pytest.approx(34.94591)
         assert epoch.azimuth == 0
         assert epoch.dip == -90
@@ -310,7 +309,7 @@ class TestFromBytes:
             b'locationCode="00"', f'locationCode="{location_code}"'.encode()
         ).replace(b'code="BHZ"', b'code=" BHZ"')
         epoch = StationXML.from_bytes(xml)
-        assert epoch.channel == channel_identity("IU", "ANMO", "", "BHZ")
+        assert epoch.channel == ChannelIdentity.from_codes("IU", "ANMO", "", "BHZ")
 
     def test_station_without_location_takes_the_channels(self) -> None:
         epoch = StationXML.from_bytes(NO_STATION_LOCATION)
@@ -407,7 +406,7 @@ class TestFromBytes:
             MULTIPLE_LOCATIONS_AND_CHANNELS, location_code="10", channel_code="BHZ"
         )
 
-        assert epoch.channel == channel_identity("IU", "ANMO", "10", "BHZ")
+        assert epoch.channel == ChannelIdentity.from_codes("IU", "ANMO", "10", "BHZ")
         assert epoch.response.reference_sensitivity == pytest.approx(3.0e9)
 
     def test_filters_are_normalised(self) -> None:
@@ -416,7 +415,7 @@ class TestFromBytes:
             location_code=" 10 ",
             channel_code="BHZ ",
         )
-        assert epoch.channel.sensor.code == "10"
+        assert epoch.channel.sensor.location_code == "10"
 
     def test_multiple_networks_raise_without_network_narrowing(self) -> None:
         with pytest.raises(ValueError, match="found 2"):
@@ -426,7 +425,7 @@ class TestFromBytes:
         epoch = StationXML.from_bytes(MULTIPLE_NETWORKS, network_code="II")
 
         assert epoch.sensor.station.identity == StationIdentity(
-            network_code="II", code="ANMO"
+            network_code="II", station_code="ANMO"
         )
         assert epoch.response.reference_sensitivity == pytest.approx(2.0e9)
 
@@ -437,7 +436,7 @@ class TestFromBytes:
     def test_station_narrows_to_one_epoch(self) -> None:
         epoch = StationXML.from_bytes(MULTIPLE_STATIONS, station_code="COLA")
 
-        assert epoch.sensor.station.identity.code == "COLA"
+        assert epoch.sensor.station.identity.station_code == "COLA"
         assert epoch.response.reference_sensitivity == pytest.approx(2.0e9)
 
     def test_error_message_lists_network_and_station_narrowing(self) -> None:
@@ -478,7 +477,7 @@ class TestAllFromBytes:
         assert len(epochs) == 9
         for epoch in epochs:
             assert epoch.sensor.station.identity == StationIdentity(
-                network_code="IU", code="ANMO"
+                network_code="IU", station_code="ANMO"
             )
         for previous, current in zip(epochs, epochs[1:]):
             assert previous.end_date == current.start_date
@@ -491,7 +490,7 @@ class TestAllFromBytes:
         site = three_component_events_assets["special"]["multiplexed"]["AK.PAX.--"]
         epochs = StationXML.all_from_bytes(site["xml"].read_bytes())
         orientations = {
-            epoch.channel.code: (epoch.azimuth, epoch.dip) for epoch in epochs
+            epoch.channel.channel_code: (epoch.azimuth, epoch.dip) for epoch in epochs
         }
         assert orientations == {"BHZ": (0, -90), "BHN": (0, 0), "BHE": (90, 0)}
 
@@ -506,7 +505,7 @@ class TestAllFromBytes:
     def test_strict_false_skips_the_unrepresentable_epoch(self) -> None:
         with pytest.warns(UserWarning, match=r"Skipped 1 unrepresentable.*IU\.BAD"):
             epochs = StationXML.all_from_bytes(_MIXED_QUALITY_DOC, strict=False)
-        assert [epoch.sensor.station.identity.code for epoch in epochs] == [
+        assert [epoch.sensor.station.identity.station_code for epoch in epochs] == [
             "ANMO",
             "COLA",
         ]
@@ -516,7 +515,7 @@ class TestAllFromBytes:
             epoch = StationXML.from_bytes(
                 _MIXED_QUALITY_DOC, station_code="COLA", strict=False
             )
-        assert epoch.sensor.station.identity.code == "COLA"
+        assert epoch.sensor.station.identity.station_code == "COLA"
 
     def test_strict_true_fails_on_a_class_unrepresentable_epoch(self) -> None:
         with pytest.raises((ValueError, TypeError)):
@@ -525,7 +524,7 @@ class TestAllFromBytes:
     def test_strict_false_skips_a_class_unrepresentable_epoch(self) -> None:
         with pytest.warns(UserWarning, match="Skipped 1 unrepresentable"):
             epochs = StationXML.all_from_bytes(_INVALID_RESPONSE_DOC, strict=False)
-        assert [epoch.sensor.station.identity.code for epoch in epochs] == [
+        assert [epoch.sensor.station.identity.station_code for epoch in epochs] == [
             "ANMO",
             "COLA",
         ]
@@ -534,7 +533,7 @@ class TestAllFromBytes:
 class TestFetch:
     @pytest.fixture()
     def channel(self) -> ChannelIdentity:
-        return channel_identity("IU", "ANMO", "00", "LHZ")
+        return ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
 
     def test_single_epoch_fixture(
         self, monkeypatch: pytest.MonkeyPatch, channel: ChannelIdentity
@@ -671,12 +670,12 @@ def _epoch(
     end: str | None,
 ) -> StationXML:
     station = MiniStation(
-        identity=StationIdentity(network_code=network_code, code=station_code),
+        identity=StationIdentity(network_code=network_code, station_code=station_code),
         latitude=0.0,
         longitude=0.0,
     )
     sensor = MiniSensor(
-        identity=SensorIdentity(station=station.identity, code="00"),
+        identity=SensorIdentity(station=station.identity, location_code="00"),
         station=station,
         latitude=0.0,
         longitude=0.0,
@@ -722,21 +721,23 @@ class TestNarrowingWorkflow:
 
     def test_channel_filter_then_resolve_selects_historical_epoch(self) -> None:
         epochs = StationXML.all_from_bytes(_MULTI)
-        bhz = [e for e in epochs if e.channel.code == "BHZ"]
+        bhz = [e for e in epochs if e.channel.channel_code == "BHZ"]
         resolved = resolve_epochs(bhz, _T2010)
-        anmo = next(e for e in resolved if e.channel.sensor.station.code == "ANMO")
+        anmo = next(
+            e for e in resolved if e.channel.sensor.station.station_code == "ANMO"
+        )
         assert anmo.start_date == pd.Timestamp("2010-01-01T00:00:00Z")
 
     def test_network_filter(self) -> None:
         epochs = StationXML.all_from_bytes(_MULTI)
-        bhz = [e.channel for e in epochs if e.channel.code == "BHZ"]
+        bhz = [e.channel for e in epochs if e.channel.channel_code == "BHZ"]
         assert {c.sensor.station.network_code for c in bhz} == {"IU", "II"}
         ii = [c for c in bhz if c.sensor.station.network_code == "II"]
-        assert ii[0].sensor.station.code == "BFO"
+        assert ii[0].sensor.station.station_code == "BFO"
 
     def test_channel_with_no_covering_epoch_dropped(self) -> None:
         epochs = StationXML.all_from_bytes(_MULTI)
-        bhz = [e for e in epochs if e.channel.code == "BHZ"]
+        bhz = [e for e in epochs if e.channel.channel_code == "BHZ"]
         assert resolve_epochs(bhz, pd.Timestamp("1990-01-01T00:00:00Z")) == []
 
     def test_overlapping_document_epochs_raise(self) -> None:

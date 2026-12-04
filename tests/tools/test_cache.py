@@ -22,7 +22,6 @@ from pysmo.tools.cache import (
     _fetch_key,
 )
 from pysmo.tools.web import fetch_sac
-from tests._identities import channel_identity
 
 RAW_BYTES = b"1.0,2.0,3.0"
 
@@ -39,7 +38,9 @@ def fake_fetch_raw(
     *, channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> bytes:
     """Module-level (not a closure) stand-in for a raw fetch function."""
-    FETCH_CALLS.append((channel.code, channel.sensor.station.code, starttime, endtime))
+    FETCH_CALLS.append(
+        (channel.channel_code, channel.sensor.station.station_code, starttime, endtime)
+    )
     return RAW_BYTES
 
 
@@ -59,7 +60,7 @@ def _reset_fetch_calls() -> None:
 
 @pytest.fixture()
 def channel() -> ChannelIdentity:
-    return channel_identity("IU", "ANMO", "00", "LHZ")
+    return ChannelIdentity.from_codes("IU", "ANMO", "00", "LHZ")
 
 
 @pytest.fixture()
@@ -378,7 +379,7 @@ class TestFetchCache:
         starttime: pd.Timestamp,
         endtime: pd.Timestamp,
     ) -> None:
-        other_channel = attrs.evolve(channel, code="LHN")
+        other_channel = attrs.evolve(channel, channel_code="LHN")
         cache(channel, starttime, endtime)
         cache(other_channel, starttime, endtime)
         cache(channel, starttime, endtime + pd.Timedelta(minutes=1))
@@ -387,7 +388,7 @@ class TestFetchCache:
 
     def test_fetch_key_format_is_stable(self) -> None:
         # Changing this format orphans every row in existing cache files.
-        channel = channel_identity("IU", "ANMO", "--", "LHZ")
+        channel = ChannelIdentity.from_codes("IU", "ANMO", "--", "LHZ")
         key = _fetch_key(
             channel,
             pd.Timestamp("2010-02-27T06:44:00Z"),
@@ -414,9 +415,9 @@ class TestFetchCache:
         endtime: pd.Timestamp,
     ) -> None:
         # Codes as a file writes them key to the same row as the normalised form.
-        assert _fetch_key(channel_identity(*padded), starttime, endtime) == _fetch_key(
-            channel_identity(*trimmed), starttime, endtime
-        )
+        assert _fetch_key(
+            ChannelIdentity.from_codes(*padded), starttime, endtime
+        ) == _fetch_key(ChannelIdentity.from_codes(*trimmed), starttime, endtime)
 
     def test_parse_runs_on_both_hit_and_miss(
         self,
@@ -505,7 +506,7 @@ class TestFetchCache:
         conn.commit()
         conn.close()
 
-        channel = channel_identity("IU", "ANMO", "", "LHZ")
+        channel = ChannelIdentity.from_codes("IU", "ANMO", "", "LHZ")
         starttime = pd.Timestamp("2010-02-27T06:44:00Z")
         endtime = pd.Timestamp("2010-02-27T06:54:00Z")
         cache = FetchCache(path=path, fetch_raw=fake_fetch_raw, parse=fake_parse)

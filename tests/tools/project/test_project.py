@@ -48,7 +48,7 @@ def fake_fetch_seismogram(
     channel: ChannelIdentity, starttime: pd.Timestamp, endtime: pd.Timestamp
 ) -> Seismogram:
     """Module-level (not a closure) stand-in for a real network fetch."""
-    name = channel.sensor.station.code
+    name = channel.sensor.station.station_code
     FETCH_CALLS.append((name, starttime, endtime))
     data = FETCH_DATA_OVERRIDE.get(name, [1.0, 2.0, 3.0])
     return MiniSeismogram(
@@ -422,7 +422,7 @@ class TestSeismogramCaching:
         channel_anmo: ChannelIdentity,
         event_maule: MiniEvent,
     ) -> None:
-        other_channel = attrs.evolve(channel_anmo, code="LHN")
+        other_channel = attrs.evolve(channel_anmo, channel_code="LHN")
         project = PysmoProject(
             entries=[
                 ProjectEntry(
@@ -675,7 +675,7 @@ class TestCacheInvalidation:
         sensor = mini_sensor(
             "IU", "ANMO", "00", latitude=34.945981, longitude=-106.457133
         )
-        channel = ChannelIdentity(sensor=sensor.identity, code="LHZ")
+        channel = ChannelIdentity(sensor=sensor.identity, channel_code="LHZ")
         event = MiniEvent(
             latitude=-36.122,
             longitude=-72.898,
@@ -937,7 +937,7 @@ class TestPickling:
         sensor = mini_sensor(
             "IU", "ANMO", "00", latitude=34.945981, longitude=-106.457133
         )
-        channel = ChannelIdentity(sensor=sensor.identity, code="LHZ")
+        channel = ChannelIdentity(sensor=sensor.identity, channel_code="LHZ")
         event = MiniEvent(
             latitude=-36.122,
             longitude=-72.898,
@@ -1102,7 +1102,7 @@ class TestChecksum:
         project.seismogram(channel_anmo, event_maule)
         original_checksum = entry.checksum
 
-        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.code] = [9.0, 9.0, 9.0]
+        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.station_code] = [9.0, 9.0, 9.0]
         project.clear_cache()
 
         if policy == "warn":
@@ -1132,7 +1132,7 @@ class TestChecksum:
             window=phase_window(),
         )
         project.seismogram(channel_anmo, event_maule)
-        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.code] = [9.0, 9.0, 9.0]
+        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.station_code] = [9.0, 9.0, 9.0]
         project.clear_cache()
 
         with warnings.catch_warnings(record=True) as caught:
@@ -1158,7 +1158,7 @@ class TestChecksum:
             window=phase_window(),
         )
         project.seismogram(channel_anmo, event_maule)
-        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.code] = [9.0, 9.0, 9.0]
+        FETCH_DATA_OVERRIDE[channel_anmo.sensor.station.station_code] = [9.0, 9.0, 9.0]
         project.clear_cache()
 
         with warnings.catch_warnings(record=True) as caught:
@@ -1378,7 +1378,7 @@ class TestBuildEntries:
                 slice(1, 1), [extra]
             ),  # splice, keep both originals
             lambda entries, extra: entries.reverse(),
-            lambda entries, extra: entries.sort(key=lambda e: e.channel.code),
+            lambda entries, extra: entries.sort(key=lambda e: e.channel.channel_code),
         ],
     )
     def test_in_place_entries_mutation_never_stales_the_cache(

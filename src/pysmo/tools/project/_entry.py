@@ -143,12 +143,14 @@ class ProjectEntry[TSensor: Sensor, TEvent: Event = Event]:
             ... )
             >>> from pysmo.tools.project import ProjectEntry
             >>> station = MiniStation(
-            ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+            ...     identity=StationIdentity(network_code="IU", station_code="ANMO"),
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
             ... )
             >>> sensor = MiniSensor(
-            ...     identity=SensorIdentity(station=station.identity, code="00"),
+            ...     identity=SensorIdentity(
+            ...         station=station.identity, location_code="00"
+            ...     ),
             ...     station=station,
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
@@ -161,7 +163,7 @@ class ProjectEntry[TSensor: Sensor, TEvent: Event = Event]:
             ... )
             >>> entry = ProjectEntry(
             ...     sensor=sensor,
-            ...     channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+            ...     channel=ChannelIdentity(sensor=sensor.identity, channel_code="BHZ"),
             ...     event=event,
             ... )
             >>> components = entry.digest_components
@@ -191,12 +193,14 @@ class ProjectEntry[TSensor: Sensor, TEvent: Event = Event]:
             ... )
             >>> from pysmo.tools.project import ProjectEntry
             >>> station = MiniStation(
-            ...     identity=StationIdentity(network_code="IU", code="ANMO"),
+            ...     identity=StationIdentity(network_code="IU", station_code="ANMO"),
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
             ... )
             >>> sensor = MiniSensor(
-            ...     identity=SensorIdentity(station=station.identity, code="00"),
+            ...     identity=SensorIdentity(
+            ...         station=station.identity, location_code="00"
+            ...     ),
             ...     station=station,
             ...     latitude=34.9459,
             ...     longitude=-106.4571,
@@ -209,7 +213,7 @@ class ProjectEntry[TSensor: Sensor, TEvent: Event = Event]:
             ... )
             >>> entry = ProjectEntry(
             ...     sensor=sensor,
-            ...     channel=ChannelIdentity(sensor=sensor.identity, code="BHZ"),
+            ...     channel=ChannelIdentity(sensor=sensor.identity, channel_code="BHZ"),
             ...     event=event,
             ... )
             >>> entry.digest.startswith("v2:")

@@ -197,14 +197,14 @@ class TestSAC:
         sacstation = sac.station
         sacio = SacIO.from_file(sacfile)
         assert sacstation.identity == StationIdentity(
-            network_code=sacio.knetwk, code=sacio.kstnm
+            network_code=sacio.knetwk, station_code=sacio.kstnm
         )
         assert sacstation.latitude == sacio.stla == pytest.approx(34.945980072021484)
         assert sacstation.longitude == sacio.stlo == pytest.approx(-106.4571304321289)
         assert sacstation.elevation == sacio.stel == pytest.approx(1671.0)
 
         # try changing values
-        new_identity = StationIdentity(network_code="network", code="new_name")
+        new_identity = StationIdentity(network_code="network", station_code="new_name")
         new_latitude = 23.3
         bad_latitude = 9199
         new_longitude = -123
@@ -249,9 +249,9 @@ class TestSAC:
         sensor = sac.sensor
 
         assert sensor.station is sac.station
-        assert sensor.identity.code == sacio.khole
+        assert sensor.identity.location_code == sacio.khole
         assert sensor.identity.station == sac.station.identity
-        assert sac.channel.code == sacio.kcmpnm
+        assert sac.channel.channel_code == sacio.kcmpnm
         assert sac.channel.sensor == sensor.identity
         assert str(sac.channel) == "IU.ANMO.00.BHZ"
 
@@ -264,25 +264,25 @@ class TestSAC:
         sensor.depth = 12.5
         assert sensor.depth == 12.5 == sac.native.stdp
 
-        sensor.identity = attrs.evolve(sensor.identity, code="10")
+        sensor.identity = attrs.evolve(sensor.identity, location_code="10")
         assert sac.native.khole == "10"
-        sac.channel = attrs.evolve(sac.channel, code="BHN")
+        sac.channel = attrs.evolve(sac.channel, channel_code="BHN")
         assert sac.native.kcmpnm == "BHN"
 
         # Setting the channel writes every code header.
-        station = StationIdentity(network_code="II", code="PFO")
+        station = StationIdentity(network_code="II", station_code="PFO")
         sac.channel = ChannelIdentity(
-            sensor=SensorIdentity(station=station), code="HHZ"
+            sensor=SensorIdentity(station=station), channel_code="HHZ"
         )
         assert (sac.native.knetwk, sac.native.kstnm) == ("II", "PFO")
         assert sac.channel == ChannelIdentity(
-            sensor=SensorIdentity(station=station), code="HHZ"
+            sensor=SensorIdentity(station=station), channel_code="HHZ"
         )
         assert sac.native.khole is None
 
         # A missing location code is common and read as "".
         sac.native.khole = None
-        assert sensor.identity.code == ""
+        assert sensor.identity.location_code == ""
         sac.native.kcmpnm = None
         with pytest.raises(MissingValueError):
             sac.channel
