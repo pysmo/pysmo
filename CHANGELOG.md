@@ -80,6 +80,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - **(project)** Restructure module docs around the three pipeline stages
 - Remove unused refs.bib
 - Update ICCS pick screenshot
+- Clarify elevation reference in station docs
 
 ### 📦 Miscellaneous
 
