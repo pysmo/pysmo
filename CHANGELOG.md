@@ -160,6 +160,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - Add Orientation protocol and pysmo.tools.components
 - **(traveltime)** Add arrivals with ray parameter and incidence
 - [**breaking**] Split Station into Station, Sensor and Channel
+- [**breaking**] Replace code protocols with SEED identities
 
 ### 🧪 Testing
 
