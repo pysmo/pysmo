@@ -65,6 +65,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - Update CI workflow branch triggers and docs from master to main
 - **(lib)** Read NumPy scalars as seconds and reject NaN in to_timedelta
 - **(components)** Reject nearly dependent orientations and tighten Components
+- **(sacio)** [**breaking**] Unswap az/baz and use geocentric gcarc
 
 ### 📚 Documentation
 
@@ -171,6 +172,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - Expand hypothesis property tests and refactor sac header tests
 - Parallelise the test suite with pytest-xdist
 - Add real-data tests for orientation, rotation and miniSEED
+- **(sacio)** Check fixtures and SacIO against a local SAC install
 
 ## [1.0.0.dev0](https://github.com/pysmo/pysmo/compare/v0.8.0...v1.0.0.dev0) - 2026-02-17
 
