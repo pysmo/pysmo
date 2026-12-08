@@ -13,8 +13,20 @@ def test_haversine(
 
     for location1 in hypocenters:
         for location2 in stations:
-            assert pytest.approx(haversine(location1, location2)) == 77.63835363183946
-            assert pytest.approx(haversine(location2, location1)) == 77.63835363183946
+            assert pytest.approx(haversine(location1, location2)) == 77.31580082214448
+            assert pytest.approx(haversine(location2, location1)) == 77.31580082214448
+
+
+@pytest.mark.parametrize(
+    ("latitude", "expected"), [(45.0, 44.80757678401804), (90.0, 90.0)]
+)
+def test_haversine_uses_geocentric_latitude(latitude: float, expected: float) -> None:
+    """Distance to the equator along a meridian equals the geocentric latitude."""
+    from pysmo.tools.azdist import haversine
+
+    location = MiniLocation(latitude=latitude, longitude=0.0)
+    equator = MiniLocation(latitude=0.0, longitude=0.0)
+    assert haversine(location, equator) == pytest.approx(expected)
 
 
 def test_haversine_clamps_rounding_error(monkeypatch: pytest.MonkeyPatch) -> None:

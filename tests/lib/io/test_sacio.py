@@ -276,7 +276,9 @@ def test_read_headers_semantic(sacfile: Path) -> None:
 
     # Computed / derived values
     assert sac.dist == pytest.approx(8603.325124418385)
-    assert sac.gcarc == pytest.approx(77.63835363183948)
+    assert sac.az == pytest.approx(332.23754, abs=1e-5)
+    assert sac.baz == pytest.approx(152.67366, abs=1e-5)
+    assert sac.gcarc == pytest.approx(77.31580082214448)
 
     with pytest.raises(AttributeError):
         _ = sac.nonexistingheader  # type: ignore[attr-defined]
@@ -300,7 +302,7 @@ def test_read_headers_snapshot(sacfile: Path, snapshot: SnapshotAssertion) -> No
         headers[attr] = getattr(sac, attr)
 
     # Round floating-point values to 6 decimal places to ensure cross-platform
-    # snapshot stability (e.g. calculated spherical trig headers dist, gcarc).
+    # snapshot stability (e.g. computed headers dist, az, baz, gcarc).
     headers = {
         k: round(float(v), 6) if isinstance(v, (float, np.floating)) else v
         for k, v in headers.items()
@@ -405,9 +407,8 @@ def test_sacfile_IB(sacfile_IB: Path) -> None:
     assert sac.iztype == "b"
 
 
-# Two-block fixtures (funcgen_irlim_v7.sac etc.) were generated with real SAC
-# 102.0 (FFT for the spectral pair, wsac2/wsac0 for the uneven/xy pair), not
-# by pysmo, per the no-round-trip fixture rule.
+# Two-block fixtures (funcgen_irlim_v7.sac etc.) are made by SAC, not pysmo;
+# test_sacio_vs_sac.py holds their recipes and regenerates them.
 
 
 def test_read_irlim(sacfile_irlim: Path) -> None:
@@ -1141,9 +1142,7 @@ def test_computed_geo_properties_with_zero_coordinates() -> None:
 
 
 def test_gcarc_coincident_coordinates_is_zero_not_nan() -> None:
-    """A coincident station/event gives gcarc 0, not NaN from an unclamped arccos."""
-    # This lat/lon pair pushes the law-of-cosines cosine just above 1.0 in
-    # floating point; without clamping, arccos returns NaN.
+    """A coincident station and event give gcarc 0, not NaN."""
     sac = SacIO(
         stla=75.30769230769229,
         stlo=-179.0,

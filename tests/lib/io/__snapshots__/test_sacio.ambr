@@ -2,9 +2,9 @@
 # name: test_read_headers_snapshot
   dict({
     'a': None,
-    'az': 152.67366,
+    'az': 332.23754,
     'b': 0.000538,
-    'baz': 332.23754,
+    'baz': 152.67366,
     'cmpaz': 0.0,
     'cmpinc': 0.0,
     'delta': 0.05,
@@ -18,7 +18,7 @@
     'evla': -36.122002,
     'evlo': -72.898003,
     'f': None,
-    'gcarc': 77.638354,
+    'gcarc': 77.315801,
     'ibody': None,
     'idep': 'unkn',
     'ievreg': None,

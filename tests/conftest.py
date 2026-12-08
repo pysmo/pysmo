@@ -186,14 +186,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_collection_modifyitems(
     config: pytest.Config, items: Sequence[pytest.Item]
 ) -> None:
-    if config.getoption("--run-real-web-requests"):
-        return
+    run_real_web_requests = config.getoption("--run-real-web-requests")
     skip_real_web_request = pytest.mark.skip(
         reason="need --run-real-web-requests option to run"
     )
+    have_sac = shutil.which("sac") is not None
+    skip_sac = pytest.mark.skip(reason="needs SAC (`sac` on PATH)")
     for item in items:
-        if "real_web_request" in item.keywords:
+        if not run_real_web_requests and "real_web_request" in item.keywords:
             item.add_marker(skip_real_web_request)
+        if not have_sac and item.get_closest_marker("sac"):
+            item.add_marker(skip_sac)
 
 
 def pytest_configure(config: pytest.Config) -> None:

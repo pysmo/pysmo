@@ -3,11 +3,12 @@
 [`distance`][pysmo.tools.azdist.distance],
 [`azimuth`][pysmo.tools.azdist.azimuth], and
 [`backazimuth`][pysmo.tools.azdist.backazimuth] use [`pyproj.Geod`][] on a
-reference ellipsoid. [`haversine`][pysmo.tools.azdist.haversine] uses the
-haversine formula on a spherical Earth, the conventional model for
-seismological epicentral distance.
+reference ellipsoid. [`haversine`][pysmo.tools.azdist.haversine] returns the
+epicentral distance: the angle at the Earth's centre between two locations,
+computed from their geocentric latitudes.
 """
 
+import functools
 import math
 
 from pyproj import Geod
@@ -141,15 +142,31 @@ def distance(
     return _azdist(location_1=location_1, location_2=location_2, ellps=ellps)[2]
 
 
-def haversine(location_1: Location, location_2: Location) -> float:
-    """Calculate the great-circle distance in degrees between two locations.
+@functools.cache
+def _flattening(ellps: str) -> float:
+    """Return the flattening of a reference ellipsoid."""
+    return Geod(ellps=ellps).f
 
-    Uses the haversine formula on a spherical Earth, the conventional model
-    for seismological epicentral distance.
+
+def _geocentric_latitude(latitude: float, flattening: float) -> float:
+    """Convert a geographic latitude in degrees to a geocentric one in radians."""
+    return math.atan((1 - flattening) ** 2 * math.tan(math.radians(latitude)))
+
+
+def haversine(
+    location_1: Location, location_2: Location, ellps: str = DEFAULT_ELLPS
+) -> float:
+    """Calculate the epicentral distance in degrees between two locations.
+
+    The epicentral distance is the angle at the Earth's centre between the two
+    locations. It is computed with the haversine formula from their geocentric
+    latitudes on the reference ellipsoid, and is the distance that 1-D
+    travel-time models expect.
 
     Args:
         location_1: Origin location.
         location_2: Target location.
+        ellps: Ellipsoid to use for the geocentric latitudes.
 
     Returns:
         Epicentral distance in degrees.
@@ -161,15 +178,13 @@ def haversine(location_1: Location, location_2: Location) -> float:
         >>> sac = SAC.from_file("example.sac")
         >>> # the SAC class provides both event and station
         >>> haversine(sac.event, sac.station)
-        77.638354
-        >>> # compare with the SAC gcarc header (spherical law of cosines)
-        >>> float(sac.native.gcarc)
-        77.638354
+        77.315801
         >>>
         ```
     """
-    lat1 = math.radians(location_1.latitude)
-    lat2 = math.radians(location_2.latitude)
+    flattening = _flattening(ellps)
+    lat1 = _geocentric_latitude(location_1.latitude, flattening)
+    lat2 = _geocentric_latitude(location_2.latitude, flattening)
     dlat = lat2 - lat1
     dlon = math.radians(location_2.longitude - location_1.longitude)
     a = (
