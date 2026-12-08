@@ -11,6 +11,7 @@ only their validity is checked.
 
 import importlib.util
 import os
+from collections.abc import Generator
 from pathlib import Path
 from types import ModuleType
 
@@ -20,6 +21,8 @@ import pytest
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
+
+from pysmo.conftest import no_png_software_stamp  # noqa: E402
 
 REPO_ROOT = Path(__file__).parents[2]
 SNIPPET_PATH = REPO_ROOT / "docs/snippets/tools/noise/peterson.py"
@@ -40,11 +43,13 @@ def _load_snippet() -> ModuleType:
 
 
 @pytest.fixture()
-def image_dir(tmp_path: Path) -> Path:
+def image_dir(tmp_path: Path) -> Generator[Path]:
     if os.getenv("PYSMO_SAVE_FIGS", "false").lower() == "true":
         DOCS_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
-        return DOCS_IMAGE_DIR
-    return tmp_path
+        with no_png_software_stamp():
+            yield DOCS_IMAGE_DIR
+    else:
+        yield tmp_path
 
 
 @pytest.mark.usefixtures("seeded_noise_rng")
