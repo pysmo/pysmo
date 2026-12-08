@@ -161,7 +161,7 @@ fetches no data either.
 ```python
 >>> window = project.window(entry)
 >>> window.reference.floor("s")
-Timestamp('2010-02-27 06:46:06+0000', tz='UTC')
+Timestamp('2010-02-27 06:46:04+0000', tz='UTC')
 >>> window.endtime - window.starttime
 Timedelta('0 days 00:10:00')
 >>>

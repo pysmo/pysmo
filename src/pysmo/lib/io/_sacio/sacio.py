@@ -10,7 +10,7 @@ import numpy as np
 from attrs import converters, define, field, validators
 
 from pysmo import MiniLocation
-from pysmo.tools.azdist import azimuth, backazimuth, distance
+from pysmo.tools.azdist import azimuth, backazimuth, distance, haversine
 
 from .._atomic import atomic_write
 from ._lib import SacIODefaults
@@ -206,7 +206,7 @@ class SacIO(SacIOBase):
         ):
             station_location = MiniLocation(latitude=self.stla, longitude=self.stlo)
             event_location = MiniLocation(latitude=self.evla, longitude=self.evlo)
-            return azimuth(location_1=station_location, location_2=event_location)
+            return azimuth(location_1=event_location, location_2=station_location)
         raise TypeError("One or more coordinates are None.")
 
     @property
@@ -220,25 +220,21 @@ class SacIO(SacIOBase):
         ):
             station_location = MiniLocation(latitude=self.stla, longitude=self.stlo)
             event_location = MiniLocation(latitude=self.evla, longitude=self.evlo)
-            return backazimuth(location_1=station_location, location_2=event_location)
+            return backazimuth(location_1=event_location, location_2=station_location)
         raise TypeError("One or more coordinates are None.")
 
     @property
     def gcarc(self) -> float:
-        """Station to event great circle arc length (degrees)."""
+        """Station to event epicentral distance (degrees), from geocentric latitudes."""
         if (
             self.stla is not None
             and self.stlo is not None
             and self.evla is not None
             and self.evlo is not None
         ):
-            lat1, lon1 = np.deg2rad(self.stla), np.deg2rad(self.stlo)
-            lat2, lon2 = np.deg2rad(self.evla), np.deg2rad(self.evlo)
-            cos_angle = np.sin(lat1) * np.sin(lat2) + np.cos(lat1) * np.cos(
-                lat2
-            ) * np.cos(np.abs(lon1 - lon2))
-            # Clamp: rounding can push this just past ±1, making arccos NaN.
-            return np.rad2deg(np.arccos(np.clip(cos_angle, -1.0, 1.0)))
+            station_location = MiniLocation(latitude=self.stla, longitude=self.stlo)
+            event_location = MiniLocation(latitude=self.evla, longitude=self.evlo)
+            return haversine(location_1=event_location, location_2=station_location)
         raise TypeError("One or more coordinates are None.")
 
     @property
