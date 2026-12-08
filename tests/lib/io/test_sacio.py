@@ -407,9 +407,8 @@ def test_sacfile_IB(sacfile_IB: Path) -> None:
     assert sac.iztype == "b"
 
 
-# Two-block fixtures (funcgen_irlim_v7.sac etc.) were generated with real SAC
-# 102.0 (FFT for the spectral pair, wsac2/wsac0 for the uneven/xy pair), not
-# by pysmo, per the no-round-trip fixture rule.
+# Two-block fixtures (funcgen_irlim_v7.sac etc.) are made by SAC, not pysmo;
+# test_sacio_vs_sac.py holds their recipes and regenerates them.
 
 
 def test_read_irlim(sacfile_irlim: Path) -> None:

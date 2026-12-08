@@ -1,4 +1,6 @@
 import shutil
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -85,3 +87,29 @@ def sacfile_ixy(tmpdir_factory: pytest.TempdirFactory) -> Path:
     testfile = Path(tmpdir) / "testfile.sac"
     shutil.copyfile(orgfile, testfile)
     return testfile
+
+
+@pytest.fixture()
+def run_sac(tmp_path: Path) -> Callable[[str], str]:
+    """Return a function that runs SAC commands in `tmp_path`.
+
+    The function returns SAC's output and raises `RuntimeError` if SAC reports
+    an error.
+    """
+
+    def run(commands: str) -> str:
+        result = subprocess.run(
+            ["sac"],
+            input=f"{commands}\nquit\n",
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        output = result.stdout + result.stderr
+        # SAC exits 0 on errors and hands unknown commands to the shell.
+        if result.returncode != 0 or "ERROR" in output or "command not found" in output:
+            raise RuntimeError(f"SAC failed (exit {result.returncode}):\n{output}")
+        return output
+
+    return run
