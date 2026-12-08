@@ -173,6 +173,9 @@ All notable changes to the **pysmo** project will be documented in this file.
 - Parallelise the test suite with pytest-xdist
 - Add real-data tests for orientation, rotation and miniSEED
 - **(sacio)** Check fixtures and SacIO against a local SAC install
+- Bump testkit to v0.7.0
+- Drop the matplotlib version stamp from saved docs images
+- Update live-test baselines for geocentric P
 
 ## [1.0.0.dev0](https://github.com/pysmo/pysmo/compare/v0.8.0...v1.0.0.dev0) - 2026-02-17
 
