@@ -260,7 +260,7 @@ def test_read_headers_semantic(sacfile: Path) -> None:
     sac = SacIO.from_file(sacfile)
 
     # Core timing & metadata
-    assert sac.npts == 57465
+    assert sac.npts == 57501
     assert sac.delta == pytest.approx(0.05)
     assert sac.iftype == "time"
     assert sac.leven is True
@@ -546,16 +546,16 @@ def test_read_data(sacfile: Path) -> None:
     assert all(
         sac.data[:10]
         == [
-            -47201.0,
-            -47361.0,
-            -47511.0,
-            -47666.0,
-            -47826.0,
-            -47993.0,
-            -48168.0,
-            -48344.0,
-            -48516.0,
-            -48684.0,
+            -47437.0,
+            -47268.0,
+            -47103.0,
+            -46941.0,
+            -46789.0,
+            -46639.0,
+            -46495.0,
+            -46359.0,
+            -46236.0,
+            -46126.0,
         ]
     )
 
@@ -923,7 +923,7 @@ def test_read_after_change_ref_time(sacfile: Path) -> None:
     sac.read(sacfile)
 
     assert sac.iztype == "unkn"
-    assert sac.o == pytest.approx(-594.5390014648438)
+    assert sac.o == pytest.approx(-592.739013671875)
 
 
 def test_read_resets_stale_optional_headers(sacfile: Path) -> None:

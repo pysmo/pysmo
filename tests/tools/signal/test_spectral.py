@@ -68,7 +68,7 @@ def test_psd_scaling(seismogram: Seismogram) -> None:
 def test_psd_snapshot(seismogram: Seismogram, snapshot: SnapshotAssertion) -> None:
     """Test psd output against snapshot for regression testing."""
     # Use fixed parameters for stable snapshots
-    # Seismogram cases have 57465 points
+    # Seismogram cases have 57501 points
     nperseg = 1000
     nfft = 2000
 

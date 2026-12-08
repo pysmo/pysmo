@@ -1,6 +1,7 @@
 import os
 import random as rd
 from collections.abc import Generator
+from contextlib import contextmanager
 from doctest import ELLIPSIS, IGNORE_EXCEPTION_DETAIL, NORMALIZE_WHITESPACE
 from pathlib import Path
 from shutil import copyfile
@@ -9,6 +10,7 @@ from typing import Any
 import matplotlib
 import pandas as pd
 import pytest
+from matplotlib.figure import Figure
 from sybil import Sybil
 from sybil.evaluators.doctest import NUMBER
 from sybil.parsers.codeblock import PythonCodeBlockParser
@@ -22,11 +24,28 @@ from pysmo.tools.iccs import MiniIccsSeismogram
 DOCS_IMAGE_DIR = Path(__file__).parent.parent.parent / "docs/images/sybil"
 
 
+@contextmanager
+def no_png_software_stamp() -> Generator[None]:
+    """Save figures without matplotlib's version stamp, so a matplotlib
+    upgrade alone doesn't rewrite every committed docs image."""
+    savefig = Figure.savefig
+
+    def _savefig(self: Figure, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("metadata", {"Software": None})
+        savefig(self, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(Figure, "savefig", _savefig)
+        yield
+
+
 @pytest.fixture(scope="module")
-def savedir() -> Path | None:
+def savedir() -> Generator[Path | None]:
     if os.getenv("PYSMO_SAVE_FIGS", "false").lower() == "true":
-        return DOCS_IMAGE_DIR
-    return None
+        with no_png_software_stamp():
+            yield DOCS_IMAGE_DIR
+    else:
+        yield None
 
 
 @pytest.fixture()
