@@ -82,7 +82,7 @@ class TestRead:
         seismogram = MSeed.from_file(reference_event_assets["mseed_bhz"])
         assert seismogram.sourceid == "FDSN:IU_ANMO_00_B_H_Z"
         assert seismogram.data.dtype == np.float64
-        assert seismogram.sample_count == 57465
+        assert seismogram.sample_count == 57501
 
     def test_from_file_equals_all_from_file(
         self, reference_event_assets: dict[str, Path]
@@ -149,10 +149,10 @@ class TestRealMultiChannel:
         segments = MSeed.all_from_file(site["mseed"])
         assert tuple(s.sourceid for s in segments) == AK_PAX
         assert {s.begin_time for s in segments} == {
-            pd.Timestamp("2014-11-01T19:07:17.7484Z")
+            pd.Timestamp("2014-11-01T19:07:16.5284Z")
         }
         assert {s.delta for s in segments} == {pd.Timedelta(seconds=0.02)}
-        assert {s.sample_count for s in segments} == {44954}
+        assert {s.sample_count for s in segments} == {44896}
 
     def test_multiplexed_from_file_raises(
         self, three_component_events_assets: ThreeComponentAssets

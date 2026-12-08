@@ -1,17 +1,17 @@
 # serializer version: 1
 # name: TestSnapshot.test_full_pipeline_matches_snapshot[geocsv_seismogram]
-  array([-5.56260e-06, -5.77910e-06, -5.25710e-06, ..., -1.18684e-05,
-         -8.24460e-06, -5.27280e-06], shape=(57465,))
+  array([-5.60260e-06, -5.72130e-06, -5.14470e-06, ..., -1.19184e-05,
+         -8.33150e-06, -5.40790e-06], shape=(57501,))
 # ---
 # name: TestSnapshot.test_full_pipeline_matches_snapshot[mini_seismogram]
-  array([-5.56260e-06, -5.77910e-06, -5.25710e-06, ..., -1.18684e-05,
-         -8.24460e-06, -5.27280e-06], shape=(57465,))
+  array([-5.60260e-06, -5.72130e-06, -5.14470e-06, ..., -1.19184e-05,
+         -8.33150e-06, -5.40790e-06], shape=(57501,))
 # ---
 # name: TestSnapshot.test_full_pipeline_matches_snapshot[mseed_seismogram]
-  array([-5.56260e-06, -5.77910e-06, -5.25710e-06, ..., -1.18684e-05,
-         -8.24460e-06, -5.27280e-06], shape=(57465,))
+  array([-5.60260e-06, -5.72130e-06, -5.14470e-06, ..., -1.19184e-05,
+         -8.33150e-06, -5.40790e-06], shape=(57501,))
 # ---
 # name: TestSnapshot.test_full_pipeline_matches_snapshot[sac_seismogram]
-  array([-5.56260e-06, -5.77910e-06, -5.25710e-06, ..., -1.18684e-05,
-         -8.24460e-06, -5.27280e-06], shape=(57465,))
+  array([-5.60260e-06, -5.72130e-06, -5.14470e-06, ..., -1.19184e-05,
+         -8.33150e-06, -5.40790e-06], shape=(57501,))
 # ---

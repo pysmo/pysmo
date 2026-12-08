@@ -191,7 +191,7 @@ def delay(
         False
         >>> # The normalised cross-correlation value is also not very high
         >>> cc
-        np.float64(0.5094230)
+        np.float64(0.5094219)
         >>>
         >>> calculated_delay, cc = delay(seis1, seis2, abs_max=True)
         >>> # with `abs_max=True`, the signal delay is again retrieved:

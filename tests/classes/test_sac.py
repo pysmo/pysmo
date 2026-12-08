@@ -130,11 +130,11 @@ class TestSAC:
         assert isinstance(sacseis.data, np.ndarray)
         assert sacseis.data.all() == sacio.data.all()
         assert list(sacseis.data[:5]) == [
-            -47201.0,
-            -47361.0,
-            -47511.0,
-            -47666.0,
-            -47826.0,
+            -47437.0,
+            -47268.0,
+            -47103.0,
+            -46941.0,
+            -46789.0,
         ]
         assert (
             sacseis.delta.total_seconds()

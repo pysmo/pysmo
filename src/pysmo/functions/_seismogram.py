@@ -318,15 +318,15 @@ def pad[T: Seismogram](
         >>> sac_seis = SAC.from_file("example.sac").seismogram
         >>> original_length = len(sac_seis.data)
         >>> sac_seis.data
-        array([-47201., -47361., -47511., ..., -82144., -71072., -59960.],
-              shape=(57465,))
+        array([-47437., -47268., -47103., ..., -82144., -71072., -59960.],
+              shape=(57501,))
         >>> new_begin_time = sac_seis.begin_time - pd.Timedelta(seconds=10)
         >>> new_end_time = sac_seis.end_time + pd.Timedelta(seconds=10)
         >>> pad(sac_seis, new_begin_time, new_end_time)
         >>> np.isclose(len(sac_seis.data), original_length + 20 / sac_seis.delta.total_seconds())
         np.True_
         >>> sac_seis.data
-        array([0., 0., 0., ..., 0., 0., 0.], shape=(57865,))
+        array([0., 0., 0., ..., 0., 0., 0.], shape=(57901,))
         >>>
         ```
     """
@@ -412,12 +412,12 @@ def resample[T: Seismogram](
         >>> from pysmo.classes import SAC
         >>> sac_seis = SAC.from_file("example.sac").seismogram
         >>> len(sac_seis.data)
-        57465
+        57501
         >>> original_delta = sac_seis.delta
         >>> new_delta = original_delta * 2
         >>> resample(sac_seis, new_delta)
         >>> len(sac_seis.data)
-        28732
+        28750
         >>>
         ```
     """
@@ -873,12 +873,12 @@ def taper[T: Seismogram](
         >>> sac_seis = SAC.from_file("example.sac").seismogram
         >>> detrend(sac_seis)
         >>> sac_seis.data
-        array([   821.53861155,    661.55931267,    511.58001379, ...,
-               -32931.93353333, -21859.9128322 , -10747.89213108], shape=(57465,))
+        array([   580.2559908 ,    749.27681027,    914.29762974, ...,
+               -32929.66621463, -21857.64539516, -10745.62457569], shape=(57501,))
         >>> taper(sac_seis, 0.2)
         >>> sac_seis.data
-        array([ 0.00000000e+00,  4.94398663e-05,  1.52926246e-04, ...,
-               -9.84431924e-03, -1.63364213e-03, -0.00000000e+00], shape=(57465,))
+        array([ 0.00000000e+00,  5.59270457e-05,  2.72977681e-04, ...,
+               -9.83166052e-03, -1.63148454e-03, -0.00000000e+00], shape=(57501,))
         >>>
         ```
     """

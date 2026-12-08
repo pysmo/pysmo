@@ -1631,7 +1631,7 @@ test = [
     { name = "ruff", specifier = ">=0.17.4" },
     { name = "sybil", extras = ["pytest"], specifier = ">=9.2.0" },
     { name = "syrupy", specifier = ">=4.9.1" },
-    { name = "testkit", git = "https://github.com/pysmo/testkit?tag=v0.5.0" },
+    { name = "testkit", git = "https://github.com/pysmo/testkit?tag=v0.7.0" },
 ]
 
 [[package]]
@@ -1961,8 +1961,8 @@ wheels = [
 
 [[package]]
 name = "testkit"
-version = "0.5.0"
-source = { git = "https://github.com/pysmo/testkit?tag=v0.5.0#2a655144802166c1a09bd2defd77923e02546a03" }
+version = "0.7.0"
+source = { git = "https://github.com/pysmo/testkit?tag=v0.7.0#2545c4537e79b95152b52502c4f736f66211a383" }
 
 [[package]]
 name = "tomli"

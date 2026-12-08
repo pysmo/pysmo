@@ -56,8 +56,8 @@ class SacIO(SacIOBase):
         >>> sac = SacIO.from_file("example.sac")
         >>> data = sac.data
         >>> data
-        array([-47201., -47361., -47511., ..., -82144., -71072., -59960.],
-              shape=(57465,))
+        array([-47437., -47268., -47103., ..., -82144., -71072., -59960.],
+              shape=(57501,))
         >>>
         ```
 

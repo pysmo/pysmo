@@ -162,7 +162,7 @@ class SacSeismogram(_SacNested, SeismogramEndtimeMixin):
         ...
         >>> sac = SAC.from_file("example.sac")
         >>> begin_time_isoformat(sac.seismogram)
-        '2010-02-27T06:44:06.069538+00:00'
+        '2010-02-27T06:44:04.269538+00:00'
         >>>
         ```
 
@@ -174,7 +174,7 @@ class SacSeismogram(_SacNested, SeismogramEndtimeMixin):
 
         ```python
         >>> sac.seismogram.begin_time
-        Timestamp('2010-02-27 06:44:06.069538+0000', tz='UTC')
+        Timestamp('2010-02-27 06:44:04.269538+0000', tz='UTC')
         >>>
         ```
     """
@@ -386,7 +386,7 @@ class SacEvent(_SacNested):
         ...
         >>> sac = SAC.from_file("example.sac")
         >>> origin_isoformat(sac.event)
-        '2010-02-27T06:34:11.529998536+00:00'
+        '2010-02-27T06:34:11.529986329+00:00'
         >>>
         ```
 
@@ -630,12 +630,12 @@ class SacTimestamps(_SacNested):
         >>> # the output above is the number of seconds relative
         >>> # to the reference time and date:
         >>> sac.native.kzdate , sac.native.kztime
-        ('2010-02-27', '06:44:06.069')
+        ('2010-02-27', '06:44:04.269')
         >>>
         >>> # Accessing the same SAC header via a `SacTimestamps` object
         >>> # yields a corresponding Timestamp object with the absolute time:
         >>> sac.timestamps.b
-        Timestamp('2010-02-27 06:44:06.069538+0000', tz='UTC')
+        Timestamp('2010-02-27 06:44:04.269538+0000', tz='UTC')
         >>>
         ```
 
@@ -731,8 +731,8 @@ class SAC:
         >>> sac.seismogram.delta
         Timedelta('0 days 00:00:00.050000000')
         >>> sac.seismogram.data
-        array([-47201., -47361., -47511., ..., -82144., -71072., -59960.],
-              shape=(57465,))
+        array([-47437., -47268., -47103., ..., -82144., -71072., -59960.],
+              shape=(57501,))
         >>>
         ```
 
@@ -764,7 +764,7 @@ class SAC:
         AttributeError: 'SAC' object has no attribute 'data'
         >>> # The sac.seismogram helper is a Seismogram:
         >>> sample_count(sac.seismogram)
-        57465
+        57501
         >>>
         ```
 
