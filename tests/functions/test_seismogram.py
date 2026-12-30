@@ -484,6 +484,47 @@ def test_merge_with_resampling_in_place() -> None:
     np.testing.assert_array_equal(second.data, np.full(8, 2.0))
 
 
+def test_merge_with_resampling_leaves_inputs_unmodified_on_error() -> None:
+    from pysmo.functions import merge
+
+    first = MiniSeismogram(
+        begin_time=pd.Timestamp("2010-02-27T06:30:00Z"),
+        delta=pd.Timedelta(milliseconds=500),
+        data=np.ones(8),
+    )
+    second = MiniSeismogram(
+        begin_time=pd.Timestamp("2010-02-27T06:30:10Z"),
+        delta=pd.Timedelta(seconds=1),
+        data=np.ones(4),
+    )
+
+    with pytest.raises(ValueError, match="gap of"):
+        merge([first, second], delta=pd.Timedelta(seconds=1))
+
+    assert first.begin_time == pd.Timestamp("2010-02-27T06:30:00Z")
+    assert first.delta == pd.Timedelta(milliseconds=500)
+    np.testing.assert_array_equal(first.data, np.ones(8))
+
+
+def test_merge_with_resampling_in_place_sac(sac_seismogram: SacSeismogram) -> None:
+    from pysmo.functions import merge
+
+    new_delta = sac_seismogram.delta * 2
+    begin_time = sac_seismogram.begin_time
+    npts = len(sac_seismogram.data) // 2
+    second = MiniSeismogram(
+        begin_time=begin_time + new_delta * npts,
+        delta=new_delta,
+        data=np.ones(4),
+    )
+
+    merge([sac_seismogram, second], delta=new_delta)
+
+    assert sac_seismogram.begin_time == begin_time
+    assert sac_seismogram.delta == new_delta
+    assert len(sac_seismogram.data) == npts + 4
+
+
 def test_merge_different_sampling_intervals_raise() -> None:
     from pysmo import MiniSeismogram
     from pysmo.functions import merge
