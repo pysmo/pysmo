@@ -726,7 +726,7 @@ def test_readonly_attr(sacfile: Path, attr: str) -> None:
 
 def test_change_data(sacfile: Path) -> None:
     sac = SacIO.from_file(sacfile)
-    newdata = np.array([132, 232, 3465, 111])
+    newdata = np.array([132.0, 232.0, 3465.0, 111.0])
     sac.data = newdata
     assert all(sac.data == newdata)
     assert sac.depmin == min(newdata)
