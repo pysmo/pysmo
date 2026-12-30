@@ -66,6 +66,7 @@ All notable changes to the **pysmo** project will be documented in this file.
 - **(lib)** Read NumPy scalars as seconds and reject NaN in to_timedelta
 - **(components)** Reject nearly dependent orientations and tighten Components
 - **(sacio)** [**breaking**] Unswap az/baz and use geocentric gcarc
+- Leave merge inputs unmodified when validation fails
 
 ### 📚 Documentation
 
