@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import scipy.signal
 
-from pysmo import Seismogram
+from pysmo import MiniSeismogram, Seismogram
 from pysmo.typing import (
     NonNegativeNumber,
     NonNegativeTimedelta,
@@ -734,10 +734,14 @@ def merge[T: Seismogram](
                 continue
             if seismogram.delta == delta:
                 continue
-            if replace or index > 0:
-                working[index] = resample(seismogram, delta, replace=True)
-            else:
-                resample(seismogram, delta)
+            # Resample a stand-in so a failed check below leaves inputs unmodified.
+            resampled = MiniSeismogram(
+                begin_time=seismogram.begin_time,
+                delta=seismogram.delta,
+                data=seismogram.data,
+            )
+            resample(resampled, delta)
+            working[index] = resampled
         non_empty = [seismogram for seismogram in working if len(seismogram.data)]
 
     ordered = sorted(non_empty, key=lambda seismogram: seismogram.begin_time)
@@ -780,13 +784,13 @@ def merge[T: Seismogram](
 
     if replace:
         return copy.replace(
-            working[0],  # type: ignore[arg-type]
+            seismograms[0],  # type: ignore[arg-type]
             data=merged_data,
             begin_time=merged_begin_time,
             delta=reference_delta,
         )
 
-    merged = cast(T, working[0])
+    merged = cast(T, seismograms[0])
     merged.begin_time = merged_begin_time
     merged.delta = reference_delta
     merged.data = merged_data
