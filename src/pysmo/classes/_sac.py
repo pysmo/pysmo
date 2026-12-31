@@ -179,6 +179,9 @@ class SacSeismogram(_SacNested, SeismogramEndtimeMixin):
         ```
     """
 
+    # Stops attrs generating one: `data` is not a field, so it can't be replaced.
+    __replace__ = None
+
     @property
     def data(self) -> npt.NDArray[np.floating]:
         """Seismogram data."""
