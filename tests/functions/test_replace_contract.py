@@ -6,6 +6,7 @@ concrete type for value objects, and raises `TypeError` for `SacSeismogram`
 keeps the historical in-place behaviour.
 """
 
+import copy
 from copy import deepcopy
 
 import numpy as np
@@ -44,6 +45,10 @@ class TestReplaceReturnsIndependentObject:
 
 
 class TestReplaceUnsupportedForProjection:
+    def test_copy_replace_raises(self, sac_seismogram: SacSeismogram) -> None:
+        with pytest.raises(TypeError, match="does not support SacSeismogram"):
+            copy.replace(sac_seismogram)  # type: ignore[arg-type]
+
     def test_detrend_raises(self, sac_seismogram: SacSeismogram) -> None:
         with pytest.raises(TypeError):
             detrend(sac_seismogram, replace=True)

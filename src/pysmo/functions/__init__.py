@@ -47,7 +47,7 @@ way needs the substituted attributes to be constructor parameters.
 other value objects qualify; [`SacSeismogram`][pysmo.classes.SacSeismogram]
 does not, because its `data` is a property reading and writing through to
 the underlying [`SacIO`][pysmo.lib.io.SacIO] instance rather than a stored
-field of its own.
+field of its own. It therefore does not support [`copy.replace`][] at all.
 
 ```python
 >>> from pysmo.functions import clone_to_mini, detrend
@@ -59,7 +59,7 @@ field of its own.
 >>> detrend(sac.seismogram, replace=True)
 Traceback (most recent call last):
 ...
-TypeError: ...
+TypeError: replace() does not support SacSeismogram objects
 >>>
 >>> # convert to a value object first (or copy the whole SAC object):
 >>> detrended = detrend(clone_to_mini(MiniSeismogram, sac.seismogram), replace=True)
