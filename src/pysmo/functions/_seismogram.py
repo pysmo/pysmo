@@ -1,9 +1,9 @@
 import copy
 import statistics
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from math import floor
-from typing import TYPE_CHECKING, Any, Literal, cast, overload
+from typing import Any, Literal, cast, overload
 
 import numpy as np
 import pandas as pd
@@ -16,9 +16,6 @@ from pysmo.typing import (
     PositiveTimedelta,
     UnitFloat,
 )
-
-if TYPE_CHECKING:
-    from numpy.lib._arraypad_impl import _ModeFunc, _ModeKind
 
 __all__ = [
     "crop",
@@ -255,7 +252,7 @@ def pad[T: Seismogram](
     seismogram: T,
     begin_time: pd.Timestamp,
     end_time: pd.Timestamp,
-    mode: "_ModeKind | _ModeFunc" = "constant",
+    mode: str | Callable[..., Any] = "constant",
     *,
     replace: Literal[True],
     **kwargs: Any,
@@ -267,7 +264,7 @@ def pad(
     seismogram: Seismogram,
     begin_time: pd.Timestamp,
     end_time: pd.Timestamp,
-    mode: "_ModeKind | _ModeFunc" = "constant",
+    mode: str | Callable[..., Any] = "constant",
     *,
     replace: Literal[False] = False,
     **kwargs: Any,
@@ -278,7 +275,7 @@ def pad[T: Seismogram](
     seismogram: T,
     begin_time: pd.Timestamp,
     end_time: pd.Timestamp,
-    mode: "_ModeKind | _ModeFunc" = "constant",
+    mode: str | Callable[..., Any] = "constant",
     *,
     replace: bool = False,
     **kwargs: Any,
@@ -346,7 +343,7 @@ def pad[T: Seismogram](
             new_data = np.pad(
                 seismogram.data,
                 pad_width=(pad_before, pad_after),
-                mode=mode,
+                mode=cast(Any, mode),
                 **kwargs,
             )
             new_begin_time = seismogram.begin_time + seismogram.delta * min(
@@ -367,7 +364,7 @@ def pad[T: Seismogram](
         seismogram.data = np.pad(
             seismogram.data,
             pad_width=(pad_before, pad_after),
-            mode=mode,
+            mode=cast(Any, mode),
             **kwargs,
         )
         seismogram.begin_time += seismogram.delta * min(0, start_index)
